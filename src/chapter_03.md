@@ -1,294 +1,299 @@
-# 地址
+# Address
 
-在 [第二章：Secp256k1](./chapter_02.md) 中，我们详细介绍了如何通过椭圆曲线标量乘法由私钥生成公钥。本篇继续探讨公钥到以太坊地址的完整转换过程，主要包含两方面的内容：
+In [Chapter 2: Secp256k1](./chapter_02.md), we covered in detail how a public key is generated from a private key via elliptic curve scalar multiplication. This chapter continues by exploring the complete process of converting a public key to an Ethereum address, covering two main topics:
 
-1. **地址生成算法**：如何从公钥通过 Keccak256 哈希得到 20 字节地址。
-2. **EIP-55 Checksum 机制**：以太坊地址本身不区分大小写，早期应用直接使用原始地址，缺乏校验机制，输错一个字符就可能导致资产永久丢失。EIP-55 校验和机制的引入，大幅降低了这类安全风险。
-## 公钥到地址
+1. **Address generation algorithm**: How a 20-byte address is derived from a public key via Keccak256 hashing.
+2. **EIP-55 Checksum mechanism**: Ethereum addresses are inherently case-insensitive. Early applications used raw addresses directly without any checksum mechanism — a single mistyped character could result in permanent loss of assets. The introduction of the EIP-55 checksum mechanism significantly reduced this security risk.
 
-### 未压缩格式公钥
+## From Public Key to Address
 
-回顾在 [第二章：Secp256k1](./chapter_02.md) 中，公钥由私钥通过椭圆曲线标量乘法生成，即 $Q = d \times G$，其中 $d$ 是私钥，$G$ 是 secp256k1 曲线的生成元，$Q$ 是公钥坐标点 $(x, y)$。
+### Uncompressed Public Key Format
 
-公钥可由未压缩格式（uncompressed format）表示，未压缩公钥格式由三部分组成：
+Recall from [Chapter 2: Secp256k1](./chapter_02.md) that a public key is generated from a private key via elliptic curve scalar multiplication, i.e., $Q = d \times G$, where $d$ is the private key, $G$ is the generator of the secp256k1 curve, and $Q$ is the public key coordinate point $(x, y)$.
 
-- **前缀**：1 字节 `0x04`（标识未压缩格式）
-- **X 坐标**：32 字节（256 位）
-- **Y 坐标**：32 字节（256 位）
+A public key can be represented in uncompressed format, which consists of three parts:
 
-总长度：`1 + 32 + 32 = 65` 字节，十六进制表示为 `130` 个字符。以太坊地址并非直接使用公钥本身，而是先对公钥进行哈希运算，再从哈希结果中提取出地址部分。
-### Keccak256 哈希函数
+- **Prefix**: 1 byte `0x04` (identifying the uncompressed format)
+- **X coordinate**: 32 bytes (256 bits)
+- **Y coordinate**: 32 bytes (256 bits)
 
-以太坊使用 **Keccak256** 作为核心哈希函数，其特点是：
+Total length: `1 + 32 + 32 = 65` bytes, or `130` hexadecimal characters. The Ethereum address is not the public key itself; rather, the public key is first hashed, and the address is extracted from the hash result.
 
-- **输入**：任意长度字节
-- **输出**：固定 256 位（32 字节）
-- **十六进制表示**：64 个字符
+### Keccak256 Hash Function
 
-### 地址生成公式
+Ethereum uses **Keccak256** as its core hash function, with the following characteristics:
 
-以太坊地址的生成过程可表示为：
+- **Input**: arbitrary-length bytes
+- **Output**: fixed 256 bits (32 bytes)
+- **Hexadecimal representation**: 64 characters
+
+### Address Generation Formula
+
+The Ethereum address generation process can be expressed as:
 
 $$
 \text{address} = \text{last\_20\_bytes}(\text{Keccak256}(\text{pubkey}[1:]))
 $$
 
-其中：
-- `pubkey[1:]` 表示去掉第一个字节（`0x04` 前缀）后的 64 字节公钥
-- `Keccak256(...)` 对这 64 字节计算哈希，得到 32 字节结果
-- `last_20_bytes(...)` 取哈希结果的**最后 20 字节**（least significant 20 bytes）
+Where:
+- `pubkey[1:]` is the 64-byte public key with the first byte (the `0x04` prefix) removed
+- `Keccak256(...)` computes the hash of these 64 bytes, yielding a 32-byte result
+- `last_20_bytes(...)` takes the **last 20 bytes** (least significant 20 bytes) of the hash result
 
-最终地址长度：20 字节 = 160 位，十六进制表示为 `40` 个字符。
-### 实际案例演示
+Final address length: 20 bytes = 160 bits, or `40` hexadecimal characters.
 
-让我们通过一个具体的例子来演示地址生成过程。假设私钥是：
+### Worked Example
+
+Let us walk through a concrete example of the address generation process. Suppose the private key is:
 
 ```
-私钥（十六进制）：
+Private key (hex):
 0xcd0652345ba4faa39f4451e8bcd743decff19bec0a55ac9920a8fea773e957ba
 ```
 
-**步骤 1：生成公钥**
+**Step 1: Generate the public key**
 
-通过 secp256k1 标量乘法计算公钥：
+Compute the public key via secp256k1 scalar multiplication:
 ```
-公钥（未压缩格式）：
+Public key (uncompressed format):
 04d369c8d0e3d227f0766a5f4879655115a65d9b7b24f24971e8f2203bef5b4ac01aa97fe04832ec90d25862265396e096823fd902e2105c8ba3c579cfba99b6ba
 ```
-（`04` + X 坐标 + Y 坐标）
+(`04` + X coordinate + Y coordinate)
 
-**步骤 2：去掉前缀**
+**Step 2: Remove the prefix**
 
 ```
-去掉 0x04 后的公钥：
+Public key with 0x04 removed:
 d369c8d0e3d227f0766a5f4879655115a65d9b7b24f24971e8f2203bef5b4ac01aa97fe04832ec90d25862265396e096823fd902e2105c8ba3c579cfba99b6ba
 ```
-长度：128 个十六进制字符 = 64 字节
+Length: 128 hexadecimal characters = 64 bytes
 
-**步骤 3：计算 Keccak256**
+**Step 3: Compute Keccak256**
 
 ```
-Keccak256(公钥) =
+Keccak256(public key) =
 22204fe4b276dd57557684e456d3259a49cecd07f26560fabbbdc0f5a3d43861
 ```
-长度：64 个十六进制字符 = 32 字节
+Length: 64 hexadecimal characters = 32 bytes
 
-**步骤 4：取最后 20 字节**
+**Step 4: Take the last 20 bytes**
 
 ```
-最后 20 字节（40 个十六进制字符）：
+Last 20 bytes (40 hexadecimal characters):
 56d3259a49cecd07f26560fabbbdc0f5a3d43861
 ```
 
-**步骤 5：添加 0x 前缀**
+**Step 5: Add the 0x prefix**
 
 ```
-最终地址：
+Final address:
 0x56d3259a49cecd07f26560fabbbdc0f5a3d43861
 ```
 
-### 地址表示规范
+### Address Representation Conventions
 
-以太坊地址的标准表示遵循以下规范：
+The standard representation of an Ethereum address follows these conventions:
 
-- **前缀**：始终以 `0x` 开头（标识十六进制格式）
-- **长度**：42 个字符（`0x` + 40 个十六进制字符）
-- **字节长度**：20 字节
-- **不区分大小写**：在 EIP-55 Checksum 引入之前，地址大小写不影响语义
+- **Prefix**: always starts with `0x` (indicating hexadecimal format)
+- **Length**: 42 characters (`0x` + 40 hexadecimal characters)
+- **Byte length**: 20 bytes
+- **Case-insensitive**: before EIP-55 Checksum was introduced, the case of address characters did not affect semantics
 
-例如，以下三种表示指向同一个地址：
+For example, the following three representations all point to the same address:
 ```
 0x56d3259a49cecd07f26560fabbbdc0f5a3d43861
 0x56D3259a49CeCD07f26560fabbBdC0F5a3d43861
 0x56D3259a49cecD07f26560fabbbdC0f5a3d43861
 ```
-## Checksum 机制
 
-在以太坊早期，地址的大小写是完全忽略的。这意味着 `0xabcd` 和 `0xABCD` 被视为相同的地址。这种设计虽然简单，但带来了巨大的资产丢失风险：用户在抄写或输入地址时，即使输错了字符也无法被检测出来。
+## Checksum Mechanism
 
-一个典型的错误场景：用户想转账到地址 `0x1234...abcd`，但不小心输入成了 `0x1234...abce`（最后一个字符从 `d` 变成了 `e`）。在没有 checksum 的情况下，这笔交易会被发送到错误的地址，资金将永久丢失。
+In the early days of Ethereum, the case of address characters was entirely ignored. This meant that `0xabcd` and `0xABCD` were treated as the same address. While this design was simple, it posed a significant risk of asset loss: when users copied or typed an address, even a wrong character could not be detected.
 
-以太坊开发者的初衷，是希望用更便于人类记忆的域名系统替代原始地址进行使用，但该域名系统的开发进度远慢于预期，推进十分迟缓。为了解决这个问题，Vitalik Buterin 和 Alex Van de Sande 在 2016 年提出了 [EIP-55][1]，通过在地址大小写中嵌入校验信息，使得单个字符错误被检测出来的概率可超过 99.9%。
+A typical error scenario: a user intends to transfer funds to address `0x1234...abcd`, but accidentally types `0x1234...abce` (the last character changed from `d` to `e`). Without a checksum, this transaction would be sent to the wrong address, and the funds would be permanently lost.
 
-### Checksum 计算流程
+The original intention of Ethereum developers was to replace raw addresses with a more human-friendly domain name system, but the development of that system progressed far more slowly than expected. To address this problem, Vitalik Buterin and Alex Van de Sande proposed [EIP-55][1] in 2016. By encoding checksum information into the letter case of the address, the probability of detecting a single-character error exceeds 99.9%.
 
-EIP-55 的核心思想是：将地址的 Keccak256 哈希值编码到地址本身的大小写中。这样，任何转录错误都可能导致大小写不匹配，从而被检测出来。
+### Checksum Calculation Process
 
-具体计算步骤如下：
+The core idea of EIP-55 is to encode the Keccak256 hash of the address into the letter case of the address itself. This way, any transcription error is likely to cause a case mismatch, which can then be detected.
 
-**步骤 1：准备地址**
+The specific calculation steps are as follows:
 
-将原始地址（20 字节）转换为小写的十六进制字符串（不含 `0x` 前缀）：
+**Step 1: Prepare the address**
+
+Convert the raw address (20 bytes) to a lowercase hexadecimal string (without the `0x` prefix):
 ```
-原始地址：0x001d3f1ef827552ae1114027bd3ecf1f086ba0f9
-小写形式：  001d3f1ef827552ae1114027bd3ecf1f086ba0f9
+Raw address: 0x001d3f1ef827552ae1114027bd3ecf1f086ba0f9
+Lowercase:     001d3f1ef827552ae1114027bd3ecf1f086ba0f9
 ```
 
-**步骤 2：计算 Keccak256 哈希**
+**Step 2: Compute the Keccak256 hash**
 
-对小写地址计算 Keccak256 哈希：
+Compute the Keccak256 hash of the lowercase address:
 ```
 Keccak256("001d3f1ef827552ae1114027bd3ecf1f086ba0f9") =
 23a69c1653e4ebbb619b0b2cb8a9bad49892a8b9695d9a19d8f673ca991deae1
 ```
 
-**步骤 3：对齐并检查每个字符**
+**Step 3: Align and check each character**
 
-将哈希值的前 20 字节（40 个十六进制字符）与地址的 40 个字符一一对应。对于地址中的每个字符：
+Align the first 20 bytes (40 hexadecimal characters) of the hash with the 40 characters of the address one-to-one. For each character in the address:
 
-- 如果该字符是字母（`a-f`）且对应的哈希值十六进制位 **大于等于 8**，则将该字符**大写**
-- 否则保持小写
+- If the character is a letter (`a-f`) and the corresponding hash hexadecimal nibble is **greater than or equal to 8**, convert the character to **uppercase**
+- Otherwise, keep it lowercase
 
-| 位置  | 地址字符 | 哈希字符 | 是否大写     | 结果  |
+| Position | Address char | Hash char | Uppercase?    | Result |
 | --- | ---- | ---- | -------- | --- |
-| 0   | 0    | 2    | 否（数字）    | 0   |
-| 1   | 0    | 3    | 否（数字）    | 0   |
-| 2   | 1    | a    | 否（数字）    | 1   |
-| 3   | d    | 3    | 否（3 < 8） | d   |
-| 4   | 3    | 9    | 否（数字）    | 3   |
-| 5   | f    | c    | 是（c > 8） | F   |
-| 6   | 1    | 1    | 否（数字）    | 1   |
-| 7   | e    | 6    | 否（0 < 8） | e   |
+| 0   | 0    | 2    | No (digit)    | 0   |
+| 1   | 0    | 3    | No (digit)    | 0   |
+| 2   | 1    | a    | No (digit)    | 1   |
+| 3   | d    | 3    | No (3 < 8) | d   |
+| 4   | 3    | 9    | No (digit)    | 3   |
+| 5   | f    | c    | Yes (c > 8) | F   |
+| 6   | 1    | 1    | No (digit)    | 1   |
+| 7   | e    | 6    | No (0 < 8) | e   |
 | ... | ...  | ...  | ...      | ... |
 
-**步骤 4：生成 checksum 地址**
+**Step 4: Generate the checksum address**
 
-经过上述处理后，添加 `0x` 前缀：
+After the above processing, add the `0x` prefix:
 ```
-最终地址：0x001d3F1ef827552Ae1114027BD3ECF1f086bA0F9
+Final address: 0x001d3F1ef827552Ae1114027BD3ECF1f086bA0F9
 ```
 
-### Checksum 验证
+### Checksum Verification
 
-验证一个地址的 checksum 是否正确非常简单：
+Verifying whether an address checksum is correct is straightforward:
 
-1. 将地址转换为小写
-2. 计算小写地址的 Keccak256 哈希
-3. 检查原始地址的每个字母字符的大小写是否与哈希值匹配
-4. 如果所有字符都匹配，则 checksum 有效；否则无效
+1. Convert the address to lowercase
+2. Compute the Keccak256 hash of the lowercase address
+3. Check whether the case of each letter character in the original address matches the hash
+4. If all characters match, the checksum is valid; otherwise, it is invalid
 
-> **Checksum 地址与原始的小写地址指向同一个账户**
-> 大小写仅用于校验，不影响地址的语义。钱包在验证地址时，会检查 checksum 是否正确，该校验属于应用层的校验，而非以太坊系统层的校验，所以即使 checksum 错误，用户依然可以绕过应用层校验而直接向以太坊发送该地址的交易。
+> **A checksum address and the original lowercase address point to the same account.**
+> Letter case is used only for verification and does not affect the semantics of the address. When a wallet verifies an address, it checks whether the checksum is correct. This verification occurs at the application layer, not the Ethereum system layer, so even if the checksum is incorrect, a user can still bypass the application-layer check and send a transaction to that address directly on Ethereum.
 
-### 0x8 阈值分析
+### 0x8 Threshold Analysis
 
-为什么选择 `0x8` 作为大小写判断的阈值？这涉及十六进制字符的二进制表示。
+Why was `0x8` chosen as the threshold for case determination? This relates to the binary representation of hexadecimal characters.
 
-每个十六进制字符可以用 4 位二进制表示：
+Each hexadecimal character can be represented by 4 binary bits:
 
-| 十六进制 | 二进制 | 最高位 |
+| Hexadecimal | Binary | MSB |
 |---------|--------|--------|
 | 0-7     | 0xxx   | 0      |
 | 8-F     | 1xxx   | 1      |
 
-关键观察：
-- 十六进制数字 `0-7` 的二进制表示为 `0000` 到 `0111`，**最高位为 0**
-- 十六进制数字 `8-f` 的二进制表示为 `1000` 到 `1111`，**最高位为 1**
+Key observation:
+- Hexadecimal digits `0-7` have binary representations from `0000` to `0111`, where the **most significant bit is 0**
+- Hexadecimal digits `8-f` have binary representations from `1000` to `1111`, where the **most significant bit is 1**
 
-因此，判断哈希值字符是否 `≥ 8` 等价于判断其**二进制表示的最高位是否为 1**。这就使得判断逻辑非常简洁和高效。
-### 准确性分析
+Therefore, checking whether a hash character is `>= 8` is equivalent to checking whether the **most significant bit of its binary representation is 1**. This makes the judgment logic very concise and efficient.
 
-EIP-55 的 checksum 机制能够以 >99.9% 的概率检测出单个字符错误。
+### Accuracy Analysis
 
-对于地址中的每个字母字符（a-f）：
-- 如果被错误输入为另一个字母字符（a-f）， checksum 失败的概率为 `50%`（因为哈希值最高位为 0 或 1 的概率相等）
-- 如果被错误输入为数字字符（0-9），由于数字字符永远小写，checksum 一定失败
+The EIP-55 checksum mechanism can detect single-character errors with a probability of >99.9%.
 
-假设地址中平均有 10 个字母字符（实际以太坊地址中字母的比例约为 50%），单字符检测率为：
+For each letter character (a-f) in the address:
+- If it is incorrectly entered as another letter character (a-f), the checksum fails with a probability of `50%` (since the hash's most significant bit is equally likely to be 0 or 1)
+- If it is incorrectly entered as a digit character (0-9), the checksum will always fail, since digit characters are always lowercase
+
+Assuming an average of 10 letter characters per address (in practice, letters account for about 50% of Ethereum addresses), the single-character detection rate is:
 
 $$
 1 - 0.5^{10} \approx 99.9\%
 $$
 
-更精确的计算考虑了所有可能的错误类型，最终得出 99.986% 的检测率。这意味着在 100,000 次单字符错误中，只有约 14 次会被漏检。
+A more precise calculation considering all possible error types yields a detection rate of 99.986%. This means that out of 100,000 single-character errors, only about 14 would go undetected.
 
-## 常见特殊地址
+## Common Special Addresses
 
-根据椭圆曲线和哈希函数的特性，私钥 -> 公钥 -> 地址的转换过程是单向的，整个过程均不可逆。因此，对于一个地址而言，若它并非由合法私钥生成，几乎无法反推出对应的私钥，也就意味着无人能控制该地址。基于这一特性，社区会为部分地址赋予特殊用途，这些用途是社区共同约定的，并非地址本身自带的属性。
+Due to the properties of elliptic curves and hash functions, the private key -> public key -> address conversion process is one-way and entirely irreversible. Therefore, for a given address that was not generated from a valid private key, it is virtually impossible to reverse-engineer the corresponding private key, meaning no one can control that address. Based on this property, the community has assigned special purposes to certain addresses. These purposes are community conventions and are not inherent properties of the addresses themselves.
 
-下面简单介绍两个被社区广泛认可和使用的特殊地址：一个是零地址，另一个是销毁地址（burn 地址）。
+Below we briefly introduce two special addresses that are widely recognized and used by the community: the zero address and the burn address.
 
-### 零地址
+### Zero Address
 
-零地址是全由 `0` 组成的 20 字节数组：
+The zero address is a 20-byte array consisting entirely of `0`:
 
 ```
 0x0000000000000000000000000000000000000000
 ```
 
-零地址在以太坊中的用途包括但不限于：
+The zero address has several use cases in Ethereum, including but not limited to:
 
-- **销毁以太或代币**：向零地址发送的以太币或者其他代币将永久丢失，无法被任何人花费。这是合约中"销毁"（burn）代币的常用方式。
-- **占位符**：在 Solidity 合约中，零地址常用来表示"未设置"或"无效"的地址。例如，`owner` 地址在初始化前可能为零地址，表示所有者尚未设置。
-- **默认值**：在 Go 代码中，`Address` 类型的零值（zero value）就是零地址：`var a common.Address`，`a` 的值自动为零地址。
+- **Burning ether or tokens**: Ether or tokens sent to the zero address are permanently lost and cannot be spent by anyone. This is the standard method for "burning" tokens in smart contracts.
+- **Placeholder**: In Solidity contracts, the zero address is commonly used to represent an "unset" or "invalid" address. For example, an `owner` address might be the zero address before initialization, indicating that no owner has been set.
+- **Default value**: In Go code, the zero value of the `Address` type is the zero address: `var a common.Address` — the value of `a` is automatically the zero address.
 
-### Burn 地址
+### Burn Address
 
-前文提及的零地址具备销毁以太的功能，不过社区也建议设立专门的销毁地址，用于销毁以太及各类代币。这类地址的唯一用途就是销毁资产，以此分担零地址的相关功能。
+While the zero address mentioned above can burn ether, the community has also suggested dedicating a specific burn address for destroying ether and various tokens. The sole purpose of this address is to destroy assets, thereby sharing some of the workload of the zero address.
 
-销毁地址为：
+The burn address is:
 
 ```
 0x000000000000000000000000000000000000dEaD
 ```
 
-## go-ethereum 源码分析
+## go-ethereum Source Code Analysis
 
-前面我们介绍了从公钥到以太坊地址的理论流程，现在让我们深入 go-ethereum 源码，看看这些理论在实际工程中是如何实现的。
+Having covered the theoretical flow from public key to Ethereum address, let us now dive into the go-ethereum source code to see how these concepts are implemented in practice.
 
-### 地址生成核心函数
+### Core Address Generation Functions
 
-在 go-ethereum 中，从公钥生成地址的核心逻辑位于 `crypto` 包和 `common` 包中。主要涉及的函数包括公钥序列化、哈希计算和地址转换。
+In go-ethereum, the core logic for generating an address from a public key resides in the `crypto` and `common` packages. The main functions involved include public key serialization, hash computation, and address conversion.
 
-#### PubkeyToAddress：公钥到地址
+#### PubkeyToAddress: Public Key to Address
 
-`crypto/crypto.go:253-256` 中的 `PubkeyToAddress` 函数实现了从公钥到地址的完整转换：
+The `PubkeyToAddress` function in `crypto/crypto.go:253-256` implements the complete conversion from public key to address:
 
 ```go
-// 文件：crypto/crypto.go:253-256
+// File: crypto/crypto.go:253-256
 func PubkeyToAddress(p ecdsa.PublicKey) common.Address {
-	pubBytes := FromECDSAPub(&p)         // 序列化公钥为未压缩格式（65 字节）
-	return common.BytesToAddress(Keccak256(pubBytes[1:])[12:]) // 去掉前缀，哈希，取后 20 字节
+	pubBytes := FromECDSAPub(&p)         // Serialize public key to uncompressed format (65 bytes)
+	return common.BytesToAddress(Keccak256(pubBytes[1:])[12:]) // Remove prefix, hash, take last 20 bytes
 }
 ```
 
-这个函数只有三行代码，但包含了完整的地址生成逻辑：
+This function contains only three lines of code but encapsulates the complete address generation logic:
 
-1. **`FromECDSAPub(&p)`**：将公钥对象序列化为未压缩格式的字节数组（65 字节：`0x04` + X + Y）
-2. **`pubBytes[1:]`**：去掉第一个字节（`0x04` 前缀），保留 64 字节的纯公钥数据
-3. **`Keccak256(...)`**：计算 64 字节公钥的 Keccak256 哈希，得到 32 字节结果
-4. **`[12:]`**：切片操作，取哈希结果的最后 20 字节（跳过前 12 字节）
-5. **`common.BytesToAddress(...)`**：将 20 字节数组转换为 `Address` 类型
+1. **`FromECDSAPub(&p)`**: Serializes the public key object into an uncompressed-format byte array (65 bytes: `0x04` + X + Y)
+2. **`pubBytes[1:]`**: Removes the first byte (the `0x04` prefix), retaining 64 bytes of pure public key data
+3. **`Keccak256(...)`**: Computes the Keccak256 hash of the 64-byte public key, yielding a 32-byte result
+4. **`[12:]`**: Slice operation that takes the last 20 bytes of the hash result (skipping the first 12 bytes)
+5. **`common.BytesToAddress(...)`**: Converts the 20-byte array to the `Address` type
 
-#### FromECDSAPub：公钥序列化
+#### FromECDSAPub: Public Key Serialization
 
-`crypto/crypto.go:153-158` 中的 `FromECDSAPub` 函数负责将公钥对象序列化为字节：
+The `FromECDSAPub` function in `crypto/crypto.go:153-158` serializes a public key object to bytes:
 
 ```go
-// 文件：crypto/crypto.go:153-158
-// FromECDSAPub 将 secp256k1 公钥转换为字节
-// 注意：它不使用 pub 中的曲线参数，而是始终使用 secp256k1 编码
+// File: crypto/crypto.go:153-158
+// FromECDSAPub converts a secp256k1 public key to bytes.
+// Note: it does not use the curve parameters in pub but always uses secp256k1 encoding.
 func FromECDSAPub(pub *ecdsa.PublicKey) []byte {
 	if pub == nil || pub.X == nil || pub.Y == nil {
 		return nil
 	}
-	return S256().Marshal(pub.X, pub.Y) // 调用 secp256k1 曲线的 Marshal 方法
+	return S256().Marshal(pub.X, pub.Y) // Call the Marshal method of the secp256k1 curve
 }
 ```
 
-`S256().Marshal(pub.X, pub.Y)` 会返回 65 字节：
+`S256().Marshal(pub.X, pub.Y)` returns 65 bytes:
 ```
-[0x04, X坐标(32字节), Y坐标(32字节)]
+[0x04, X coordinate (32 bytes), Y coordinate (32 bytes)]
 ```
 
-#### BytesToAddress：字节数组转地址
+#### BytesToAddress: Byte Array to Address
 
-`common/types.go:226-230` 中的 `BytesToAddress` 函数将 20 字节数组转换为 `Address` 类型：
+The `BytesToAddress` function in `common/types.go:226-230` converts a 20-byte array to the `Address` type:
 
 ```go
-// 文件：common/types.go:226-230
-// BytesToAddress 返回值为 b 的 Address
-// 如果 b 的长度超过 len(h)，将从左侧裁剪
+// File: common/types.go:226-230
+// BytesToAddress returns an Address with value b.
+// If b is larger than len(h), it will be cropped from the left.
 func BytesToAddress(b []byte) Address {
 	var a Address
 	a.SetBytes(b)
@@ -296,80 +301,79 @@ func BytesToAddress(b []byte) Address {
 }
 ```
 
-`SetBytes` 方法的实现（`common/types.go:328-333`）：
+The implementation of the `SetBytes` method (`common/types.go:328-333`):
 
 ```go
-// 文件：common/types.go:328-333
+// File: common/types.go:328-333
 func (a *Address) SetBytes(b []byte) {
 	if len(b) > len(a) {
-		b = b[len(b)-AddressLength:] // 如果超过 20 字节，取最后 20 字节
+		b = b[len(b)-AddressLength:] // If more than 20 bytes, take the last 20 bytes
 	}
-	copy(a[AddressLength-len(b):], b) // 将 b 复制到 a 的右侧
+	copy(a[AddressLength-len(b):], b) // Copy b to the right side of a
 }
 ```
 
-### EIP-55 Checksum 实现
+### EIP-55 Checksum Implementation
 
-EIP-55 Checksum 的核心实现位于 `common/types.go` 中的 `checksumHex` 函数和 `Hex` 方法。
+The core implementation of EIP-55 Checksum resides in the `checksumHex` function and the `Hex` method in `common/types.go`.
 
-#### checksumHex：Checksum 计算
+#### checksumHex: Checksum Calculation
 
-`common/types.go:270-289` 中的 `checksumHex` 函数实现了 EIP-55 的核心算法：
+The `checksumHex` function in `common/types.go:270-289` implements the core algorithm of EIP-55:
 
 ```go
-// 文件：common/types.go:270-289
+// File: common/types.go:270-289
 func (a *Address) checksumHex() []byte {
-	buf := a.hex() // 获取地址的小写十六进制表示（带 0x 前缀）
+	buf := a.hex() // Get the lowercase hexadecimal representation of the address (with 0x prefix)
 
-	// 计算 checksum
+	// Compute checksum
 	sha := sha3.NewLegacyKeccak256()
-	sha.Write(buf[2:])            // 去掉 "0x" 前缀后计算哈希
-	hash := sha.Sum(nil)          // hash 是 32 字节的哈希结果
+	sha.Write(buf[2:])            // Compute hash after removing the "0x" prefix
+	hash := sha.Sum(nil)          // hash is the 32-byte hash result
 
-	for i := 2; i < len(buf); i++ { // 遍历地址的每个字符（跳过 0x）
-		hashByte := hash[(i-2)/2]  // 每 2 个字符对应 1 个哈希字节
+	for i := 2; i < len(buf); i++ { // Iterate over each character of the address (skip 0x)
+		hashByte := hash[(i-2)/2]  // Every 2 characters correspond to 1 hash byte
 		if i%2 == 0 {
-			// 偶数位置（字符的高 4 位）：右移 4 位取高 nibble
+			// Even position (high 4 bits of character): right-shift by 4 to get high nibble
 			hashByte = hashByte >> 4
 		} else {
-			// 奇数位置（字符的低 4 位）：按位与 0x0f 取低 nibble
+			// Odd position (low 4 bits of character): bitwise AND with 0x0f to get low nibble
 			hashByte &= 0xf
 		}
-		// 如果字符是字母（a-f）且对应的哈希 nibble >= 8，则大写
+		// If character is a letter (a-f) and corresponding hash nibble >= 8, make it uppercase
 		if buf[i] > '9' && hashByte > 7 {
-			buf[i] -= 32 // ASCII 码减 32，小写字母转大写字母
+			buf[i] -= 32 // Subtract 32 from ASCII code to convert lowercase to uppercase
 		}
 	}
-	return buf[:] // 返回带 checksum 的地址字节数组
+	return buf[:] // Return address byte array with checksum
 }
 ```
 
-这段代码的关键点：
+Key points of this code:
 
-1. **`buf[2:]`**：跳过 `0x` 前缀，只对 40 个十六进制字符计算哈希
-2. **`hash[(i-2)/2]`**：每 2 个十六进制字符对应 1 个哈希字节（1 字节 = 2 个十六进制字符）
-3. **`i%2 == 0` 判断**：
-   - 偶数位置（i=2,4,6,...）：取哈希字节的高 4 位（通过右移 4 位）
-   - 奇数位置（i=3,5,7,...）：取哈希字节的低 4 位（通过按位与 `0x0f`）
-4. **`buf[i] > '9'`**：判断字符是否为字母（ASCII 码大于 '9' 的十六进制字符是 a-f）
-5. **`hashByte > 7`**：判断哈希 nibble 是否 >= 8（即最高位为 1）
-6. **`buf[i] -= 32`**：将小写字母转为大写（ASCII 码中，大写字母 = 小写字母 - 32）
+1. **`buf[2:]`**: Skips the `0x` prefix and computes the hash only on the 40 hexadecimal characters
+2. **`hash[(i-2)/2]`**: Every 2 hexadecimal characters correspond to 1 hash byte (1 byte = 2 hexadecimal characters)
+3. **`i%2 == 0` check**:
+   - Even positions (i=2,4,6,...): take the high 4 bits of the hash byte (by right-shifting 4 bits)
+   - Odd positions (i=3,5,7,...): take the low 4 bits of the hash byte (by bitwise AND with `0x0f`)
+4. **`buf[i] > '9'`**: Checks whether the character is a letter (hexadecimal characters with ASCII codes greater than '9' are a-f)
+5. **`hashByte > 7`**: Checks whether the hash nibble is >= 8 (i.e., the most significant bit is 1)
+6. **`buf[i] -= 32`**: Converts a lowercase letter to uppercase (in ASCII, uppercase letter = lowercase letter - 32)
 
-#### Address.Hex()：地址字符串输出
+#### Address.Hex(): Address String Output
 
-`common/types.go:261-263` 中的 `Hex` 方法是用户获取 checksum 地址的标准接口：
+The `Hex` method in `common/types.go:261-263` is the standard interface for users to obtain the checksum address:
 
 ```go
-// 文件：common/types.go:261-263
-// Hex 返回地址的 EIP55 兼容十六进制字符串表示
+// File: common/types.go:261-263
+// Hex returns an EIP55-compliant hexadecimal string representation of the address.
 func (a Address) Hex() string {
 	return string(a.checksumHex())
 }
 ```
 
-当用户调用 `address.Hex()` 时，会自动计算并返回符合 EIP-55 标准的混合大小写地址。
+When a user calls `address.Hex()`, it automatically computes and returns the mixed-case address conforming to the EIP-55 standard.
 
-## 总结
+## Summary
 
-本文深入探讨了以太坊账户地址的生成机制。核心流程是：**公钥（未压缩格式 65 字节）→ 去掉前缀 → Keccak256 哈希 → 取最后 20 字节 → 地址**。但是由于以太坊地址本身不区分大小写，早期应用直接使用原始地址，缺乏校验机制，经常出现因输错单个字符导致资产永久丢失的情况。EIP-55 校验和机制通过在地址大小写中嵌入校验信息，实现了极高的错误检出率，大幅降低了因地址输入错误造成资产丢失的风险。
-
+This chapter provided an in-depth exploration of Ethereum account address generation. The core flow is: **public key (uncompressed format, 65 bytes) -> remove prefix -> Keccak256 hash -> take last 20 bytes -> address**. However, since Ethereum addresses are inherently case-insensitive, early applications used raw addresses directly without any checksum mechanism, frequently resulting in permanent asset loss due to a single mistyped character. The EIP-55 checksum mechanism embeds verification information into the letter case of the address, achieving an extremely high error detection rate and significantly reducing the risk of asset loss caused by address input errors.

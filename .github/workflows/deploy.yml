@@ -27,13 +27,17 @@ jobs:
         with:
           mdbook-version: '0.4.52'
 
-      - name: Build Chinese version
+      - name: Build English version
         run: mdbook build -d book
 
-      - name: Prepare for deployment
+      - name: Build Chinese version
+        run: cd zh && mdbook build -d book
+
+      - name: Merge for deployment
         run: |
-          mkdir -p _site
+          mkdir -p _site/zh
           cp -r book/* _site/
+          cp -r zh/book/* _site/zh/
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

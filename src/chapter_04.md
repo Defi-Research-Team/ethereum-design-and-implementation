@@ -1,356 +1,356 @@
 # ECDSA
 
-通过前面几章的学习，我们已经了解了私钥、公钥相关概念，以及私钥到公钥的生成过程。私钥和公钥的核心作用是私钥持有人使用私钥对某个数据，例如交易数据进行授权，其他人可用该私钥对应的公钥，对授权有效性进行验证，整个过程无私钥暴露。
+Through the previous chapters, we have come to understand the concepts of private and public keys, as well as the process of generating a public key from a private key. The core purpose of private and public keys is that the holder of a private key can use it to authorize certain data — for example, transaction data — while others can use the corresponding public key to verify the validity of that authorization, all without exposing the private key.
 
-举个实际例子，以太坊中一个典型的转账过程是这样的：用户 Alice 有一个钱包，假设钱包地址为 0x001d3F1ef827552Ae1114027BD3ECF1f086bA0F9，对应私钥为 $d$。若 Alice 想将该钱包中的以太转到其它账户，她需要构造一个交易数据，数据包含转出地址、转入地址、转账金额、由私钥 $d$ 派生的授权信息和中间变量等。其中授权信息和中间变量仅可由 $d$ 派生，不知道 $d$ 的情况下无法伪造。交易数据广播给矿工，矿工负责执行交易，他们会使用中间变量和授权信息验证该笔交易未被篡改（例如交易数据在传播过程中被修改了金额或者转入地址），从而保证交易严格按照 Alice 的意图执行。整个交易过程，私钥 $d$ 是不暴露的，其他人不可从授权信息和中间变量推出 $d$，但可用这些数据验证该笔交易确由私钥 $d$ 持有者授权且未被篡改。
+Consider a practical example: a typical transfer process in Ethereum works like this. User Alice has a wallet, say with address `0x001d3F1ef827552Ae1114027BD3ECF1f086bA0F9` and corresponding private key $d$. If Alice wants to transfer Ether from this wallet to another account, she needs to construct a transaction that includes the sender address, the recipient address, the transfer amount, authorization information derived from private key $d$, and intermediate variables. The authorization information and intermediate variables can only be derived from $d$; without knowing $d$, they cannot be forged. The transaction data is broadcast to miners, who are responsible for executing the transaction. They use the intermediate variables and authorization information to verify that the transaction has not been tampered with (e.g., the amount or recipient address was not modified during propagation), thereby ensuring the transaction is executed exactly as Alice intended. Throughout this entire process, private key $d$ is never exposed. Others cannot derive $d$ from the authorization information and intermediate variables, but they can use these data to verify that the transaction was indeed authorized by the holder of private key $d$ and has not been tampered with.
 
-以上授权和验证过程，即 ECDSA（Elliptic Curve Digital Signature Algorithm，椭圆曲线数字签名算法）。以前我对该算法原理也是一知半解，遇到相关内容只能死记硬背，过目即忘。希望通过本篇内容，帮我们完整了解 ECDSA 的数学原理。这是我了解原理和不了解原理的前后状态差异：
+The authorization and verification process described above is ECDSA (Elliptic Curve Digital Signature Algorithm). I used to have only a superficial understanding of the algorithm's principles — whenever I encountered related material, I could only memorize it by rote, only to forget it soon after. I hope this chapter will help us fully understand the mathematical principles behind ECDSA. Here is the difference in my state before and after understanding the principles:
 
-**了解前**：❓这里为什么要传入 r、s、v 参数，这是什么东西？死记硬背这里要传 r、s、v 参数，实际使用时：又忘了传 r、s、v 参数！！！
+**Before understanding**: What are these r, s, v parameters I need to pass in, and what do they even mean? I'll just memorize that r, s, v parameters are needed here. When I actually need to use them: I forgot to pass the r, s, v parameters again!!!
 
-**了解后**：💡这里肯定要传入 r、s、v 参数；这里传入 r 和 s 就够了，不需要 v。
+**After understanding**: Of course r, s, v parameters are needed here; and here, just r and s are sufficient — no need for v.
 
-实际上，算法的原理并不复杂，主要涉及两个数学工具——同余运算和费马小定理，因此我们先会介绍算法所涉及同余运算的性质和费马小定理，然后介绍 ECDSA 算法过程，为了加深印象，会利用前面介绍的性质和定理证明算法的正确性。
+In fact, the principles behind the algorithm are not overly complex. They primarily involve two mathematical tools — modular arithmetic and Fermat's Little Theorem. We will therefore first introduce the properties of modular arithmetic and Fermat's Little Theorem that are relevant to the algorithm, then describe the ECDSA algorithm process. To deepen our understanding, we will use the previously introduced properties and theorems to prove the correctness of the algorithm.
 
-## 同余运算
+## Modular Arithmetic
 
-### 定义
+### Definition
 
-给定正整数 $m$（称为**模**），对于两个整数 $a$、$b$，若 $m$ 能整除 $a - b$（即存在整数 $k$ 使得 $a - b = k \cdot m$），则称 **$a$ 与 $b$ 在模 $m$ 下同余**，记作：
+Given a positive integer $m$ (called the **modulus**), for two integers $a$ and $b$, if $m$ divides $a - b$ (i.e., there exists an integer $k$ such that $a - b = k \cdot m$), then we say **$a$ is congruent to $b$ modulo $m$**, written as:
 
 $$a \equiv b \pmod{m}$$
 
-等价地，$a \equiv b \pmod{m}$ 当且仅当 $a$ 和 $b$ 除以 $m$ 得到的余数相同。例如 $10 \equiv 3 \pmod{7}$（$10 - 3 = 7$，能被 7 整除），$-4 \equiv 3 \pmod{7}$（$-4 - 3 = -7$，能被 7 整除）。
+Equivalently, $a \equiv b \pmod{m}$ if and only if $a$ and $b$ yield the same remainder when divided by $m$. For example, $10 \equiv 3 \pmod{7}$ (since $10 - 3 = 7$, which is divisible by 7), and $-4 \equiv 3 \pmod{7}$ (since $-4 - 3 = -7$, which is divisible by 7).
 
-### 核心性质
+### Core Properties
 
-以下列出 ECDSA 中用到的同余核心性质，所有性质均可利用同余的定义进行证明，为了防止篇幅过长，这里就不包含证明过程了，感兴趣的读者可作为练习自证。
+Below are the core properties of congruence used in ECDSA. All properties can be proven using the definition of congruence. To keep this chapter concise, the proofs are not included here — interested readers may verify them as exercises.
 
-**性质 1：等价关系**
+**Property 1: Equivalence Relation**
 
-同余是严格的等价关系，满足三个核心特性：
+Congruence is a strict equivalence relation satisfying three core characteristics:
 
-- **自反性**：对任意整数 $a$，有 $a \equiv a \pmod{m}$
-- **对称性**：若 $a \equiv b \pmod{m}$，则 $b \equiv a \pmod{m}$
-- **传递性**：若 $a \equiv b \pmod{m}$ 且 $b \equiv c \pmod{m}$，则 $a \equiv c \pmod{m}$
+- **Reflexivity**: For any integer $a$, $a \equiv a \pmod{m}$
+- **Symmetry**: If $a \equiv b \pmod{m}$, then $b \equiv a \pmod{m}$
+- **Transitivity**: If $a \equiv b \pmod{m}$ and $b \equiv c \pmod{m}$, then $a \equiv c \pmod{m}$
 
-**性质 2：加减保序性**
+**Property 2: Addition and Subtraction Preservation**
 
-若 $a \equiv b \pmod{m}$，$c$ 为任意整数，则：
+If $a \equiv b \pmod{m}$ and $c$ is any integer, then:
 
 $$a + c \equiv b + c \pmod{m}$$
 
 $$a - c \equiv b - c \pmod{m}$$
 
-**性质 3：乘法保序性**
+**Property 3: Multiplication Preservation**
 
-若 $a \equiv b \pmod{m}$，$c$ 为任意整数，则：
+If $a \equiv b \pmod{m}$ and $c$ is any integer, then:
 
 $$a \cdot c \equiv b \cdot c \pmod{m}$$
 
-**性质 4：乘法传递性**
+**Property 4: Multiplicative Transitivity**
 
-若 $a \equiv b \pmod{m}$ 且 $c \equiv d \pmod{m}$，则：
+If $a \equiv b \pmod{m}$ and $c \equiv d \pmod{m}$, then:
 
 $$a \cdot c \equiv b \cdot d \pmod{m}$$
 
-**性质 5：消去律**
+**Property 5: Cancellation Law**
 
-若 $a \cdot c \equiv b \cdot c \pmod{m}$，且 $c$ 与 $m$ 互质（即 $\gcd(c, m) = 1$），则：
+If $a \cdot c \equiv b \cdot c \pmod{m}$ and $c$ is coprime with $m$ (i.e., $\gcd(c, m) = 1$), then:
 
 $$a \equiv b \pmod{m}$$
 
-ECDSA 中模 $m$ 是素数（即 [第二章：Secp256k1](./chapter_02.md) 中介绍的椭圆曲线 secp256k1 的阶 $n$，这个是一个非常大的素数），因此只要 $c \in [1, n-1]$，必然满足 $\gcd(c, n) = 1$，消去律始终成立。
+In ECDSA, the modulus $m$ is a prime number (namely $n$, the order of the secp256k1 elliptic curve introduced in [Chapter 2: Secp256k1](./chapter_02.md), which is a very large prime). Therefore, for any $c \in [1, n-1]$, it is guaranteed that $\gcd(c, n) = 1$, so the cancellation law always holds.
 
-**性质 6：幂次保序性**
+**Property 6: Exponentiation Preservation**
 
-若 $a \equiv b \pmod{m}$，$k$ 为正整数，则：
+If $a \equiv b \pmod{m}$ and $k$ is a positive integer, then:
 
 $$a^k \equiv b^k \pmod{m}$$
 
-## 费马小定理与乘法逆元
+## Fermat's Little Theorem and the Multiplicative Inverse
 
-上一节我们建立了同余运算的基础，本节介绍费马小定理——它是 ECDSA 中计算乘法逆元的理论依据。
+In the previous section, we established the foundations of modular arithmetic. In this section, we introduce Fermat's Little Theorem — the theoretical basis for computing multiplicative inverses in ECDSA.
 
-### 乘法逆元
+### Multiplicative Inverse
 
-对于整数 $a$ 和模 $m$，若存在整数 $b$，使得：
+For an integer $a$ and modulus $m$, if there exists an integer $b$ such that:
 
 $$a \cdot b \equiv 1 \pmod{m}$$
 
-则称 $b$ 是 $a$ 在模 $m$ 下的**乘法逆元**，记作 $a^{-1}$。逆元的直觉理解是模运算中的"倒数"：乘以逆元等价于做除法。
+then $b$ is called the **multiplicative inverse** of $a$ modulo $m$, denoted $a^{-1}$. Intuitively, the inverse is the "reciproal" in modular arithmetic: multiplying by the inverse is equivalent to performing division.
 
-逆元存在的充要条件是 $\gcd(a, m) = 1$（即 $a$ 与 $m$ 互质）。当 $m$ 是素数时，所有 $a \in [1, m-1]$ 都与 $m$ 互质，因此逆元必然存在。
+The necessary and sufficient condition for an inverse to exist is $\gcd(a, m) = 1$ (i.e., $a$ and $m$ are coprime). When $m$ is prime, all $a \in [1, m-1]$ are coprime with $m$, so the inverse is guaranteed to exist.
 
-### 费马小定理
+### Fermat's Little Theorem
 
-**定理**：若 $p$ 是素数，$a$ 是任意整数，且 $\gcd(a, p) = 1$，则：
+**Theorem**: If $p$ is a prime number and $a$ is any integer with $\gcd(a, p) = 1$, then:
 
 $$a^{p-1} \equiv 1 \pmod{p}$$
 
-**推论**（逆元公式）：将定理两边同时乘以 $a^{-1}$，得到：
+**Corollary** (inverse formula): Multiplying both sides of the theorem by $a^{-1}$, we obtain:
 
 $$a^{p-2} \equiv a^{-1} \pmod{p}$$
 
-这个推论就是 ECDSA 中计算乘法逆元的标准公式：对于模素数 $n$ 下的任意非零元素 $k$，其逆元为 $k^{n-2} \mod n$。证明过程放在附录。
+This corollary is the standard formula for computing the multiplicative inverse in ECDSA: for any non-zero element $k$ modulo the prime $n$, its inverse is $k^{n-2} \mod n$. The proof is provided in the appendix.
 
 ## ECDSA
 
-本节我们首先回顾一下前几篇专栏文章介绍的 secp256k1 曲线、密钥对生成，然后详细讲解签名生成、签名验证和公钥恢复的完整过程，并给出签名验证和公钥恢复的正确性证明。
+In this section, we first review the secp256k1 curve and key pair generation introduced in previous chapters, then explain in detail the complete processes of signature generation, signature verification, and public key recovery, and provide correctness proofs for signature verification and public key recovery.
 
-> **安全性假设**
-> ECDSA 的安全性建立在椭圆曲线离散对数难题（ECDLP）之上：已知公钥 $Q = d \cdot G$，在计算上无法反向求解私钥 $d$。本文将 ECDLP 作为安全性假设，不展开讨论其困难性。
+> **Security Assumption**
+> The security of ECDSA is built upon the Elliptic Curve Discrete Logarithm Problem (ECDLP): given the public key $Q = d \cdot G$, it is computationally infeasible to reverse-compute the private key $d$. This article takes ECDLP as a security assumption and does not discuss its computational difficulty in depth.
 
-### secp256k1 参数
+### secp256k1 Parameters
 
-此前已经介绍过，以太坊使用的 secp256k1 曲线方程定义在素数有限域 $\mathbb{F}_p$ 上：
+As introduced previously, the secp256k1 curve equation used by Ethereum is defined over the prime finite field $\mathbb{F}_p$:
 
 $$y^2 = x^3 + 7 \pmod{p}$$
 
-$\mathbb{F}_p$ 的含义是：曲线上所有点的坐标运算结果都对素数 $p$ 取模，确保坐标值落在 $[0, p-1]$ 范围内。secp256k1 的核心参数如下：
+The meaning of $\mathbb{F}_p$ is: all coordinate operations on curve points are taken modulo the prime $p$, ensuring coordinate values fall within the range $[0, p-1]$. The core parameters of secp256k1 are as follows:
 
-- **素数 $p$**：256 位大质数，定义了有限域的大小。曲线上所有点的坐标值都小于 $p$。
-- **基点 $G$**：椭圆曲线群的一个固定生成元。所有密钥运算都基于这个点进行。
-- **阶 $n$**：基点 $G$ 的阶，即满足 $n \cdot G = \mathcal{O}$（$\mathcal{O}$ 为无穷远点，即群的单位元）的最小正整数。$n$ 是素数，这保证了模 $n$ 下任意非零元素都有唯一的乘法逆元——私钥、签名参数均在 $[1, n-1]$ 范围内，因此逆元运算始终合法。
-### 密钥对生成
+- **Prime $p$**: A 256-bit large prime that defines the size of the finite field. All point coordinates on the curve are less than $p$.
+- **Base point $G$**: A fixed generator of the elliptic curve group. All key operations are based on this point.
+- **Order $n$**: The order of the base point $G$, i.e., the smallest positive integer such that $n \cdot G = \mathcal{O}$ (where $\mathcal{O}$ is the point at infinity, the identity element of the group). $n$ is prime, which guarantees that every non-zero element modulo $n$ has a unique multiplicative inverse — private keys and signature parameters all fall within $[1, n-1]$, so inverse operations are always valid.
+### Key Pair Generation
 
-以太坊的账户体系直接基于 ECDSA 密钥对：
+Ethereum's account system is directly based on ECDSA key pairs:
 
-- **私钥 $d$**：密码学安全的随机整数，满足 $1 \leq d \leq n-1$。私钥是账户的核心机密，持有私钥即拥有账户的控制权。
-- **公钥 $Q$**：由私钥通过标量乘法生成，是椭圆曲线上的点：
+- **Private key $d$**: A cryptographically secure random integer satisfying $1 \leq d \leq n-1$. The private key is the core secret of the account; holding the private key means having control over the account.
+- **Public key $Q$**: Generated from the private key via scalar multiplication, it is a point on the elliptic curve:
 
 $$Q = d \cdot G$$
 
-$Q$ 的坐标为 $(x_Q, y_Q)$，以太坊地址由公钥的 keccak256 哈希值的后 20 字节生成。从前文的介绍我们已经知道，私钥到地址的推导是单向的：由私钥可以推出公钥和地址，但无法从地址反推公钥或私钥。
+$Q$ has coordinates $(x_Q, y_Q)$. The Ethereum address is generated from the last 20 bytes of the keccak256 hash of the public key. As we learned in previous chapters, the derivation from private key to address is one-way: the private key can be used to derive the public key and address, but the public key or private key cannot be reverse-computed from the address.
 
-### 签名生成
+### Signature Generation
 
-ECDSA 签名的输出为三个参数 $(r, s, v)$。其中 $r, s$ 是标准 ECDSA 签名参数，$v$ 是以太坊扩展的恢复标识符。下面逐步讲解签名生成过程。
+The output of an ECDSA signature consists of three parameters $(r, s, v)$. Here $r$ and $s$ are the standard ECDSA signature parameters, and $v$ is the recovery identifier extended by Ethereum. The signature generation process is explained step by step below.
 
-**签名输入：**
+**Signature Inputs:**
 
-- 签名者私钥 $d$
-- 待签名消息的哈希值 $z$：以太坊中先对消息（如交易的 RLP 编码内容）执行 keccak256 哈希，得到 256 位整数 $z$。若哈希值超过 $n$，则需对 $n$ 取模，确保 $0 \leq z < n$。
+- Signer's private key $d$
+- Hash of the message to be signed $z$: In Ethereum, the message (e.g., the RLP-encoded transaction content) is first hashed using keccak256 to obtain a 256-bit integer $z$. If the hash value exceeds $n$, it must be taken modulo $n$ to ensure $0 \leq z < n$.
 
-**步骤 1：生成随机数 $k$**
+**Step 1: Generate random number $k$**
 
-生成密码学安全的随机整数 $k$，满足 $1 \leq k \leq n-1$。$k$ 必须使用密码学安全的伪随机数生成器（CSPRNG）生成。
+Generate a cryptographically secure random integer $k$ satisfying $1 \leq k \leq n-1$. $k$ must be generated using a cryptographically secure pseudo-random number generator (CSPRNG).
 
-**步骤 2：计算参数 $r$**
+**Step 2: Compute parameter $r$**
 
-通过标量乘法计算椭圆曲线点 $R$，并提取 $r$：
+Compute the elliptic curve point $R$ via scalar multiplication and extract $r$:
 
 $$R = k \cdot G$$
 
-取 $R$ 的 $x$ 坐标 $x_R$，对 $n$ 取模得到 $r$：
+Take the $x$-coordinate $x_R$ of $R$ and reduce it modulo $n$ to get $r$:
 
 $$r = x_R \mod n$$
 
-若 $r = 0$，需重新生成随机数 $k$。$r = 0$ 时签名无效，无法完成后续验证和公钥恢复。
+If $r = 0$, a new random number $k$ must be generated. When $r = 0$, the signature is invalid and subsequent verification and public key recovery cannot be completed.
 
-**步骤 3：计算参数 $s$**
+**Step 3: Compute parameter $s$**
 
-先计算 $k$ 在模 $n$ 下的乘法逆元 $k^{-1}$（因 $n$ 是素数，由费马小定理，$k^{-1} = k^{n-2} \mod n$），再计算 $s$：
+First compute the multiplicative inverse $k^{-1}$ of $k$ modulo $n$ (since $n$ is prime, by Fermat's Little Theorem, $k^{-1} = k^{n-2} \mod n$), then compute $s$:
 
 $$s = k^{-1} \cdot (z + r \cdot d) \mod n$$
 
-若 $s = 0$，需重新生成随机数 $k$。
+If $s = 0$, a new random number $k$ must be generated.
 
-**步骤 4：计算恢复标识符 $v$**
+**Step 4: Compute the recovery identifier $v$**
 
-$v$（Recovery ID）是以太坊对标准 ECDSA 的核心扩展。标准 ECDSA 签名仅包含 $(r, s)$，没有 $v$ 参数。
+$v$ (Recovery ID) is a core extension that Ethereum adds to the standard ECDSA. A standard ECDSA signature only includes $(r, s)$ and has no $v$ parameter.
 
-椭圆曲线方程 $y^2 = x^3 + 7$ 中，一个 $x$ 坐标对应两个 $y$ 值：$y_R$ 和 $p - y_R$，两者的奇偶性相反。也就是说，给定 $r$（即 $x_R \mod n$），签名时使用的椭圆曲线点 $R$ 有两个候选：$R = (x_R, y_R)$ 和 $-R = (x_R, p - y_R)$。$v$ 用于标识实际使用的 $R$ 点的 $y$ 坐标特征（奇偶性），从而实现**仅通过 $(r, s, v)$ 即可恢复出公钥 $Q$**，无需额外传输公钥。这大幅节省了链上存储和 gas 成本。
+In the elliptic curve equation $y^2 = x^3 + 7$, a single $x$-coordinate corresponds to two $y$ values: $y_R$ and $p - y_R$, which have opposite parity. That is, given $r$ (i.e., $x_R \mod n$), there are two candidates for the elliptic curve point $R$ used during signing: $R = (x_R, y_R)$ and $-R = (x_R, p - y_R)$. $v$ is used to indicate the parity of the $y$-coordinate of the actual $R$ point used, thereby enabling **public key recovery from $(r, s, v)$ alone**, without the need to transmit the public key separately. This significantly reduces on-chain storage and gas costs.
 
-$v$ 的核心是 $y_R$ 的奇偶性，即 $y_R \mod 2$，取值为 0 或 1。以太坊在不同阶段对 $v$ 的编码方式有所不同：
+The core of $v$ is the parity of $y_R$, i.e., $y_R \mod 2$, which is either 0 or 1. Ethereum has used different encoding schemes for $v$ at different stages:
 
-**EIP-155 之前：**
+**Before EIP-155:**
 
-沿用比特币的编码规范，将恢复标识嵌入 $v$ 值：
+Following Bitcoin's encoding convention, the recovery flag is embedded in the $v$ value:
 
 $$v = 27 + (y_R \mod 2)$$
 
-即 $v$ 取值为 27 或 28。
+That is, $v$ is either 27 or 28.
 
-**EIP-155 之后（Legacy 交易现行规范）：**
+**After EIP-155 (current specification for Legacy transactions):**
 
-为防止跨链重放攻击，$v$ 值嵌入了链 ID（chain_id）：
+To prevent cross-chain replay attacks, the $v$ value embeds the chain ID (chain_id):
 
 $$v = 2 \cdot chain\_id + 35 + (y_R \mod 2)$$
 
-例如以太坊主网 $chain\_id = 1$，则 $v$ 取值为 37 或 38。
+For example, on Ethereum mainnet where $chain\_id = 1$, $v$ would be 37 or 38.
 
-**EIP-1559 Type 2+ 交易：**
+**EIP-1559 Type 2+ transactions:**
 
-链 ID 单独作为交易字段，$v$ 不再需要编码链 ID，简化为 $y\_parity$，直接取值 0 或 1，对应 $y_R$ 的奇偶性。
+The chain ID is included as a separate transaction field, so $v$ no longer needs to encode the chain ID. It is simplified to $y\_parity$, directly taking the value 0 or 1, corresponding to the parity of $y_R$.
 
-> **注意：绝对禁止重复使用同一个 $k$ 对不同消息签名**
-> 若用同一个 $k$ 对两条不同消息 $z_1$、$z_2$ 签名，分别产生 $s_1 = k^{-1}(z_1 + r \cdot d) \mod n$ 和 $s_2 = k^{-1}(z_2 + r \cdot d) \mod n$，攻击者可计算 $s_1 - s_2 = k^{-1}(z_1 - z_2) \mod n$，进而求出 $k = (z_1 - z_2)(s_1 - s_2)^{-1} \mod n$，再代入任意一个签名公式即可解出私钥 $d$。一些加密钱包应用曾因 $k$ 值重用导致私钥泄露，用户资产被盗。
+> **Warning: Never reuse the same $k$ for signing different messages**
+> If the same $k$ is used to sign two different messages $z_1$ and $z_2$, producing $s_1 = k^{-1}(z_1 + r \cdot d) \mod n$ and $s_2 = k^{-1}(z_2 + r \cdot d) \mod n$ respectively, an attacker can compute $s_1 - s_2 = k^{-1}(z_1 - z_2) \mod n$, then derive $k = (z_1 - z_2)(s_1 - s_2)^{-1} \mod n$, and substitute back into either signature formula to solve for the private key $d$. Some cryptocurrency wallet applications have suffered private key leaks due to $k$ value reuse, resulting in stolen user assets.
 
-### 签名延展性
+### Signature Malleability
 
-在讲解签名验证之前，需要先理解一个问题：签名延展性（Malleability）。
+Before discussing signature verification, we need to understand an issue: signature malleability.
 
-给定一个有效签名 $(r, s)$，$(r, n - s)$ 也是一个有效签名。原因在于验证公式 $P = u_1 \cdot G + u_2 \cdot Q$ 中，$u_2 = r \cdot s^{-1} \mod n$。当把 $s$ 替换为 $n - s$ 时，新的 $u_2' = r \cdot (n - s)^{-1} \mod n$。由于 $(n - s)^{-1} \equiv -s^{-1} \pmod{n}$（因为 $(n-s) \equiv -s \pmod{n}$），所以 $u_2' \equiv -u_2 \pmod{n}$。此时计算出的点 $P' = u_1 \cdot G + u_2' \cdot Q = u_1 \cdot G - u_2 \cdot Q$，虽然 $P'$ 与原来的 $P$ 不同，但 $P'$ 的 $x$ 坐标恰好与 $P$ 的 $x$ 坐标相同（$P$ 和 $-P$ 是关于 $x$ 轴对称的两个点，$x$ 坐标相同而 $y$ 坐标相反），因此 $x_{P'} \mod n = r$ 仍然成立，签名依然通过验证。
+Given a valid signature $(r, s)$, $(r, n - s)$ is also a valid signature. The reason is that in the verification formula $P = u_1 \cdot G + u_2 \cdot Q$, $u_2 = r \cdot s^{-1} \mod n$. When $s$ is replaced with $n - s$, the new $u_2' = r \cdot (n - s)^{-1} \mod n$. Since $(n - s)^{-1} \equiv -s^{-1} \pmod{n}$ (because $(n-s) \equiv -s \pmod{n}$), we have $u_2' \equiv -u_2 \pmod{n}$. The computed point $P' = u_1 \cdot G + u_2' \cdot Q = u_1 \cdot G - u_2 \cdot Q$. Although $P'$ differs from the original $P$, the $x$-coordinate of $P'$ happens to be the same as that of $P$ ($P$ and $-P$ are two points symmetric about the $x$-axis, sharing the same $x$-coordinate but with opposite $y$-coordinates). Therefore, $x_{P'} \mod n = r$ still holds, and the signature passes verification.
 
-这意味着攻击者可以在不知道私钥的情况下，将一个有效签名 $(r, s)$ 变造为另一个有效签名 $(r, n-s)$。虽然攻击者无法伪造任意消息的签名，但同一个消息存在两个有效签名会导致交易唯一性问题——节点可能认为这是两笔不同的交易。
+This means an attacker can, without knowing the private key, transform a valid signature $(r, s)$ into another valid signature $(r, n-s)$. Although the attacker cannot forge signatures for arbitrary messages, the existence of two valid signatures for the same message creates a transaction uniqueness problem — nodes might treat them as two different transactions.
 
-EIP-2 通过在 Homestead 阶段引入一条规则解决了这个问题：**强制要求 $s \leq n/2$**。节点会直接拒绝 $s > n/2$ 的签名。签名生成时，若计算出的 $s > n/2$，替换为 $n - s$ 即可（因为 $(r, n-s)$ 也是有效签名，且 $n - s < n/2$）。
+EIP-2 resolved this issue by introducing a rule during the Homestead upgrade: **require that $s \leq n/2$**. Nodes will directly reject signatures where $s > n/2$. During signature generation, if the computed $s > n/2$, it is replaced with $n - s$ (since $(r, n-s)$ is also a valid signature, and $n - s < n/2$).
 
-### 签名验证
+### Signature Verification
 
-签名验证的输入为：公钥 $Q$、消息哈希 $z$、签名 $(r, s)$。验证目标是确认签名由对应私钥 $d$ 合法生成。
+The inputs to signature verification are: public key $Q$, message hash $z$, and signature $(r, s)$. The verification objective is to confirm that the signature was legitimately generated by the corresponding private key $d$.
 
-**验证步骤：**
+**Verification Steps:**
 
-1. **合法性校验**：检查 $r$ 和 $s$ 是否均满足 $1 \leq r \leq n-1$、$1 \leq s \leq n-1$。若不满足，签名直接无效。
-2. **计算逆元与中间参数**：计算 $s$ 在模 $n$ 下的乘法逆元 $s^{-1}$，再计算两个中间标量：
+1. **Validity check**: Verify that both $r$ and $s$ satisfy $1 \leq r \leq n-1$ and $1 \leq s \leq n-1$. If not, the signature is immediately invalid.
+2. **Compute the inverse and intermediate parameters**: Compute the multiplicative inverse $s^{-1}$ of $s$ modulo $n$, then compute two intermediate scalars:
 
 $$u_1 = z \cdot s^{-1} \mod n$$
 
 $$u_2 = r \cdot s^{-1} \mod n$$
 
-3. **计算椭圆曲线点 $P$**：通过标量乘法与点加法计算 $P$：
+3. **Compute the elliptic curve point $P$**: Compute $P$ via scalar multiplication and point addition:
 
 $$P = u_1 \cdot G + u_2 \cdot Q$$
 
-4. **最终校验**：若 $P$ 为无穷远点 $\mathcal{O}$，签名无效；否则取 $P$ 的 $x$ 坐标 $x_P$，验证：
+4. **Final check**: If $P$ is the point at infinity $\mathcal{O}$, the signature is invalid; otherwise, take the $x$-coordinate $x_P$ of $P$ and verify:
 
 $$x_P \mod n = r$$
 
-若等式成立，签名有效；否则无效。
+If the equality holds, the signature is valid; otherwise, it is invalid.
 
-**正确性证明：**
+**Correctness Proof:**
 
-证明目标：若签名 $(r, s)$ 由私钥 $d$（对应公钥 $Q = d \cdot G$）按照上述合法流程生成，则验证过程必然满足 $x_P \mod n = r$。
+Proof objective: If the signature $(r, s)$ was generated by private key $d$ (corresponding to public key $Q = d \cdot G$) following the legitimate process described above, then the verification process will necessarily satisfy $x_P \mod n = r$.
 
-已知条件：
+Given conditions:
 
-1. $R = k \cdot G$，$r = x_R \mod n$
+1. $R = k \cdot G$, $r = x_R \mod n$
 2. $s = k^{-1} \cdot (z + r \cdot d) \mod n$
 3. $Q = d \cdot G$
-4. $n$ 是 $G$ 的阶，即对任意整数 $a$，有 $a \cdot G = (a \mod n) \cdot G$
+4. $n$ is the order of $G$, i.e., for any integer $a$, $a \cdot G = (a \mod n) \cdot G$
 
-**步骤 1**：对 $s$ 的定义式变形。对 $s = k^{-1} \cdot (z + r \cdot d) \mod n$，两边同时乘以 $k$：
+**Step 1**: Transform the definition of $s$. Starting from $s = k^{-1} \cdot (z + r \cdot d) \mod n$, multiply both sides by $k$:
 
 $$s \cdot k \equiv z + r \cdot d \pmod{n}$$
 
-两边同时乘以 $s^{-1}$：
+Multiply both sides by $s^{-1}$:
 
 $$k \equiv z \cdot s^{-1} + r \cdot d \cdot s^{-1} \pmod{n}$$
 
-**步骤 2**：代入中间参数 $u_1$、$u_2$。根据验证步骤的定义，$u_1 = z \cdot s^{-1} \mod n$，$u_2 = r \cdot s^{-1} \mod n$，代入上式：
+**Step 2**: Substitute intermediate parameters $u_1$ and $u_2$. By the definitions in the verification step, $u_1 = z \cdot s^{-1} \mod n$ and $u_2 = r \cdot s^{-1} \mod n$. Substituting into the above:
 
 $$k \equiv u_1 + u_2 \cdot d \pmod{n}$$
 
-**步骤 3**：两边同时乘以基点 $G$。根据椭圆曲线标量乘法的性质，等式两边同时乘以 $G$，等式依然成立（注意乘 $G$ 后进入椭圆曲线点群，同余号变成了等号）：
+**Step 3**: Multiply both sides by the base point $G$. By the properties of elliptic curve scalar multiplication, multiplying both sides of the equation by $G$ preserves the equality (note that after multiplying by $G$, we enter the elliptic curve point group, so the congruence symbol becomes an equality):
 
 $$k \cdot G = (u_1 + u_2 \cdot d) \cdot G$$
 
-根据标量乘法的分配律，右边展开为：
+By the distributive law of scalar multiplication, the right side expands to:
 
 $$(u_1 + u_2 \cdot d) \cdot G = u_1 \cdot G + u_2 \cdot d \cdot G$$
 
-代入公钥定义 $Q = d \cdot G$：
+Substituting the public key definition $Q = d \cdot G$:
 
 $$u_1 \cdot G + u_2 \cdot d \cdot G = u_1 \cdot G + u_2 \cdot Q$$
 
-**步骤 4**：完成等式闭环。左边 $k \cdot G = R$，右边 $u_1 \cdot G + u_2 \cdot Q = P$，因此：
+**Step 4**: Complete the equality chain. The left side $k \cdot G = R$, and the right side $u_1 \cdot G + u_2 \cdot Q = P$, therefore:
 
 $$P = R$$
 
-**步骤 5**：验证最终等式。$P = R$ 意味着二者的 $x$ 坐标完全相等，即 $x_P = x_R$。根据 $r$ 的定义，$r = x_R \mod n$，因此：
+**Step 5**: Verify the final equality. $P = R$ means their $x$-coordinates are identical, i.e., $x_P = x_R$. By the definition of $r$, $r = x_R \mod n$, therefore:
 
 $$x_P \mod n = x_R \mod n = r$$
 
-与验证步骤的最终校验条件完全一致。证明完毕。
+This is fully consistent with the final check condition in the verification step. Proof complete.
 
-### 公钥恢复
+### Public Key Recovery
 
-通过消息哈希 $z$、签名 $(r, s, v)$，可求出签名者公钥，在以太坊的智能合约经常可以看到公钥恢复函数 `ecrecover`。
+Given the message hash $z$ and signature $(r, s, v)$, the signer's public key can be recovered. In Ethereum smart contracts, the public key recovery function `ecrecover` is frequently used.
 
-**恢复算法：**
+**Recovery Algorithm:**
 
-**步骤 1：解析恢复标识 $v$，还原椭圆曲线点 $R$**
+**Step 1: Parse the recovery identifier $v$ and reconstruct the elliptic curve point $R$**
 
-从 $v$ 中提取 $y_R$ 的奇偶性信息（具体解析规则取决于交易类型，参见签名生成一节中 $v$ 的三种以太坊规范）。然后：
+Extract the parity information of $y_R$ from $v$ (the specific parsing rules depend on the transaction type; refer to the three Ethereum specifications for $v$ in the Signature Generation section). Then:
 
-1. 取 $x = r$（因 $r = x_R \mod n$，且 $n < p$，默认 $x_R = r$）。
-2. 根据 $x$ 计算椭圆曲线方程 $y^2 = x^3 + 7 \mod p$ 的两个 $y$ 候选值，两者奇偶性相反。
-3. 根据恢复标识选择奇偶性匹配的 $y_R$，得到完整的 $R = (x, y_R)$。
+1. Set $x = r$ (since $r = x_R \mod n$ and $n < p$, we have $x_R = r$ by default).
+2. Given $x$, compute the two candidate $y$ values from the elliptic curve equation $y^2 = x^3 + 7 \mod p$. The two values have opposite parity.
+3. Select the $y_R$ with matching parity according to the recovery identifier, yielding the complete $R = (x, y_R)$.
 
-**步骤 2：计算核心标量参数**
+**Step 2: Compute the core scalar parameters**
 
-计算 $r$ 在模 $n$ 下的乘法逆元 $r^{-1}$，再计算两个中间标量：
+Compute the multiplicative inverse $r^{-1}$ of $r$ modulo $n$, then compute two intermediate scalars:
 
 $$a = (-z) \cdot r^{-1} \mod n$$
 
 $$b = s \cdot r^{-1} \mod n$$
 
-**步骤 3：反向推导公钥 $Q$**
+**Step 3: Reverse-derive the public key $Q$**
 
 $$Q = a \cdot G + b \cdot R$$
 
-该公式等价于核心恢复式 $Q = r^{-1} \cdot (s \cdot R - z \cdot G)$。等价性推导如下：
+This formula is equivalent to the core recovery equation $Q = r^{-1} \cdot (s \cdot R - z \cdot G)$. The equivalence is derived as follows:
 
 $$a \cdot G + b \cdot R = (-z \cdot r^{-1}) \cdot G + (s \cdot r^{-1}) \cdot R = r^{-1} \cdot (s \cdot R - z \cdot G)$$
 
-计算结果 $Q$ 是椭圆曲线上的点 $(x_Q, y_Q)$，即恢复出的签名者公钥。
+The computed result $Q$ is a point $(x_Q, y_Q)$ on the elliptic curve, which is the recovered signer's public key.
 
-**正确性证明：**
+**Correctness Proof:**
 
-证明目标：若签名 $(r, s, v)$ 由私钥 $d$（对应公钥 $Q = d \cdot G$）按 ECDSA 规范合法生成，则通过上述流程恢复出的公钥 $Q'$ 满足 $Q' = Q$。
+Proof objective: If the signature $(r, s, v)$ was generated by private key $d$ (corresponding to public key $Q = d \cdot G$) following the ECDSA specification, then the public key $Q'$ recovered through the above process satisfies $Q' = Q$.
 
-已知条件：
+Given conditions:
 
-1. 签名随机数 $k \in [1, n-1]$，$R = k \cdot G$，$r = x_R \mod n$
+1. Signature random number $k \in [1, n-1]$, $R = k \cdot G$, $r = x_R \mod n$
 2. $s = k^{-1} \cdot (z + r \cdot d) \mod n$
 3. $Q = d \cdot G$
-4. $n$ 是 $G$ 的素数阶，即 $a \cdot G = (a \mod n) \cdot G$
-5. 恢复流程中通过 $r$ 和 $v$ 还原的点与签名生成时的 $R$ 完全一致
+4. $n$ is the prime order of $G$, i.e., $a \cdot G = (a \mod n) \cdot G$
+5. The point reconstructed from $r$ and $v$ in the recovery process is identical to the $R$ used during signature generation
 
-**步骤 1**：从签名公式出发。$s = k^{-1} \cdot (z + r \cdot d) \pmod{n}$，两边乘以 $k$：
+**Step 1**: Start from the signature formula. $s = k^{-1} \cdot (z + r \cdot d) \pmod{n}$, multiply both sides by $k$:
 
 $$s \cdot k \equiv z + r \cdot d \pmod{n} \tag{1}$$
 
-**步骤 2**：移项，把含 $d$ 的项单独留在右侧：
+**Step 2**: Rearrange terms, isolating the term containing $d$ on the right side:
 
 $$s \cdot k - z \equiv r \cdot d \pmod{n}$$
 
-两边同时乘以 $r^{-1}$（$r \in [1, n-1]$，逆元必然存在）：
+Multiply both sides by $r^{-1}$ ($r \in [1, n-1]$, so the inverse necessarily exists):
 
 $$d \equiv r^{-1} \cdot (s \cdot k - z) \pmod{n} \tag{2}$$
 
-**步骤 3**：转换为椭圆曲线点运算。根据椭圆曲线标量乘法的性质——若 $a \equiv b \pmod{n}$，则 $a \cdot G = b \cdot G$——对式 (2) 两边同时乘以基点 $G$：
+**Step 3**: Convert to elliptic curve point operations. By the property of elliptic curve scalar multiplication — if $a \equiv b \pmod{n}$, then $a \cdot G = b \cdot G$ — multiply both sides of equation (2) by the base point $G$:
 
 $$d \cdot G = \left[ r^{-1} \cdot (s \cdot k - z) \right] \cdot G \tag{3}$$
 
-**步骤 4**：展开并代入 $R = k \cdot G$：
+**Step 4**: Expand and substitute $R = k \cdot G$:
 
 $$\left[ r^{-1} \cdot (s \cdot k - z) \right] \cdot G = r^{-1} \cdot (s \cdot k \cdot G - z \cdot G) = r^{-1} \cdot (s \cdot R - z \cdot G) \tag{4}$$
 
-**步骤 5**：完成等式闭环。式 (3) 左边 $d \cdot G = Q$（原始公钥），式 (4) 右边即为恢复公式计算的 $Q'$：
+**Step 5**: Complete the equality chain. The left side of equation (3) is $d \cdot G = Q$ (the original public key), and the right side of equation (4) is exactly what the recovery formula computes as $Q'$:
 
 $$Q = Q'$$
 
-证明完毕。对于合法生成的 ECDSA 签名，通过恢复流程得到的公钥必然与签名者的原始公钥完全一致。
+Proof complete. For a legitimately generated ECDSA signature, the public key recovered through the recovery process is guaranteed to be identical to the signer's original public key.
 
-## go-ethereum 中的实现
+## Implementation in go-ethereum
 
-go-ethereum 的 `crypto` 包封装了 ECDSA 的核心操作，本节分析其签名生成、签名验证和公钥恢复的实现。
+The `crypto` package in go-ethereum encapsulates the core ECDSA operations. This section analyzes the implementations of signature generation, signature verification, and public key recovery.
 
-### 整体架构
+### Overall Architecture
 
-`crypto` 包的上层接口定义在 `crypto.go` 中，底层的椭圆曲线运算有两套实现：
+The upper-level interfaces of the `crypto` package are defined in `crypto.go`. The underlying elliptic curve operations have two implementations:
 
-- **cgo 版本**（`signature_cgo.go`）：调用 libsecp256k1 C 库，性能最优，是默认实现
-- **nocgo 版本**（`signature_nocgo.go`）：调用 decred 的 Go 语言 secp256k1 库，用于无法使用 cgo 的环境
+- **cgo version** (`signature_cgo.go`): Calls the libsecp256k1 C library, offering the best performance; this is the default implementation
+- **nocgo version** (`signature_nocgo.go`): Calls decred's Go-language secp256k1 library, used in environments where cgo is not available
 
-两套实现通过 Go 的构建标签（build tag）自动选择，对外暴露完全相同的 API。本节展示的代码主要为 cgo 版本。
+The two implementations are automatically selected via Go build tags and expose identical APIs externally. The code shown in this section is primarily from the cgo version.
 
-### secp256k1 曲线参数
+### secp256k1 Curve Parameters
 
-`S256()` 函数返回 secp256k1 曲线实例，曲线参数定义在 `crypto/secp256k1/curve.go` 中：
+The `S256()` function returns the secp256k1 curve instance. The curve parameters are defined in `crypto/secp256k1/curve.go`:
 
 ```go
 // crypto/secp256k1/curve.go
@@ -373,11 +373,11 @@ func init() {
 }
 ```
 
-`BitCurve` 结构体的字段与前文介绍的 secp256k1 参数一一对应：$P$ 是有限域的素数，$N$ 是基点的阶，$B$ 是曲线方程 $y^2 = x^3 + 7$ 中的常数项 7，$G_x$、$G_y$ 是基点 $G$ 的坐标。
+The fields of the `BitCurve` struct correspond one-to-one with the secp256k1 parameters introduced earlier: $P$ is the prime of the finite field, $N$ is the order of the base point, $B$ is the constant 7 in the curve equation $y^2 = x^3 + 7$, and $G_x$ and $G_y$ are the coordinates of the base point $G$.
 
-### 签名格式约定
+### Signature Format Convention
 
-go-ethereum 中的 ECDSA 签名格式定义为 65 字节的 `[R || S || V]`：
+The ECDSA signature format in go-ethereum is defined as a 65-byte `[R || S || V]`:
 
 ```go
 // crypto/crypto.go
@@ -386,11 +386,11 @@ const SignatureLength = 64 + 1 // 64 字节 ECDSA 签名 + 1 字节恢复标识
 const RecoveryIDOffset = 64     // V 在签名中的偏移量
 ```
 
-其中 $R$ 和 $S$ 各 32 字节（256 位，对应 $n$ 的位长），$V$ 为 1 字节（取值 0 或 1，表示 $y_R$ 的奇偶性）。
+Here $R$ and $S$ are each 32 bytes (256 bits, matching the bit length of $n$), and $V$ is 1 byte (with value 0 or 1, indicating the parity of $y_R$).
 
-### 签名生成
+### Signature Generation
 
-`Sign` 函数是签名生成的入口：
+The `Sign` function is the entry point for signature generation:
 
 ```go
 // crypto/signature_cgo.go
@@ -405,9 +405,9 @@ func Sign(digestHash []byte, prv *ecdsa.PrivateKey) (sig []byte, err error) {
 }
 ```
 
-`Sign` 接收 32 字节的消息哈希和私钥，将私钥转为 32 字节大端序整数后，调用底层的 `secp256k1.Sign`。`defer zeroBytes(seckey)` 确保私钥的内存表示在函数返回后被清零，防止泄露。
+`Sign` takes a 32-byte message hash and a private key, converts the private key to a 32-byte big-endian integer, and calls the underlying `secp256k1.Sign`. The `defer zeroBytes(seckey)` ensures the in-memory representation of the private key is zeroed out after the function returns, preventing leakage.
 
-底层实现在 `crypto/secp256k1/secp256.go` 中：
+The underlying implementation is in `crypto/secp256k1/secp256.go`:
 
 ```go
 // crypto/secp256k1/secp256.go
@@ -440,16 +440,16 @@ func Sign(msg []byte, seckey []byte) ([]byte, error) {
 }
 ```
 
-关键实现细节：
+Key implementation details:
 
-1. 先通过 `secp256k1_ec_seckey_verify` 校验私钥合法性
-2. 调用 `secp256k1_ecdsa_sign_recoverable` 生成**可恢复签名**（recoverable signature），这比标准 ECDSA 签名多出一个恢复标识
-3. 使用 **RFC 6979 确定性 nonce**（`secp256k1_nonce_function_rfc6979`）替代随机数 $k$。RFC 6979 基于私钥和消息哈希通过 HMAC-DRBG 确定性地生成 $k$，消除了因随机数生成器质量问题导致 $k$ 值泄露的风险，同时保证了相同输入产生相同签名（对测试和确定性场景友好）
-4. 通过 `secp256k1_ecdsa_recoverable_signature_serialize_compact` 将签名序列化为 64 字节的 `[R || S]` 加上恢复标识 `recid`，最终组装为 65 字节 `[R || S || V]`
+1. First verify the private key's validity via `secp256k1_ec_seckey_verify`
+2. Call `secp256k1_ecdsa_sign_recoverable` to generate a **recoverable signature**, which includes an additional recovery identifier compared to a standard ECDSA signature
+3. Use **RFC 6979 deterministic nonce** (`secp256k1_nonce_function_rfc6979`) instead of a random number $k$. RFC 6979 deterministically generates $k$ from the private key and message hash via HMAC-DRBG, eliminating the risk of $k$ value leakage due to poor random number generator quality, while also ensuring the same input produces the same signature (which is friendly for testing and deterministic scenarios)
+4. Serialize the signature into 64 bytes of `[R || S]` plus the recovery identifier `recid` via `secp256k1_ecdsa_recoverable_signature_serialize_compact`, and finally assemble into 65 bytes of `[R || S || V]`
 
-### 签名验证
+### Signature Verification
 
-`VerifySignature` 函数接收公钥、消息哈希和 64 字节签名 `[R || S]`：
+The `VerifySignature` function accepts the public key, message hash, and 64-byte signature `[R || S]`:
 
 ```go
 // crypto/signature_cgo.go
@@ -459,7 +459,7 @@ func VerifySignature(pubkey, digestHash, signature []byte) bool {
 }
 ```
 
-底层调用 libsecp256k1 的验证函数：
+It calls the underlying libsecp256k1 verification function:
 
 ```go
 // crypto/secp256k1/secp256.go
@@ -475,11 +475,11 @@ func VerifySignature(pubkey, msg, signature []byte) bool {
 }
 ```
 
-注意签名验证的输入是 64 字节的 `[R || S]`，不包含 $V$——因为验证时已经拥有公钥，不需要恢复标识。
+Note that the input to signature verification is the 64-byte `[R || S]`, which does not include $V$ — because the public key is already available during verification, so the recovery identifier is not needed.
 
-### 公钥恢复
+### Public Key Recovery
 
-`Ecrecover` 函数接收消息哈希和 65 字节签名，返回未压缩公钥：
+The `Ecrecover` function accepts the message hash and 65-byte signature, and returns the uncompressed public key:
 
 ```go
 // crypto/signature_cgo.go
@@ -489,7 +489,7 @@ func Ecrecover(hash, sig []byte) ([]byte, error) {
 }
 ```
 
-底层调用 libsecp256k1 的恢复函数：
+It calls the underlying libsecp256k1 recovery function:
 
 ```go
 // crypto/secp256k1/secp256.go
@@ -510,9 +510,9 @@ func RecoverPubkey(msg []byte, sig []byte) ([]byte, error) {
 }
 ```
 
-`checkSignature` 校验签名长度为 65 字节且恢复标识 `sig[64] < 4`。恢复成功后返回 65 字节的未压缩公钥（`0x04` 前缀 + $x$ 坐标 32 字节 + $y$ 坐标 32 字节）。
+`checkSignature` verifies that the signature is 65 bytes and that the recovery identifier `sig[64] < 4`. After successful recovery, it returns a 65-byte uncompressed public key (`0x04` prefix + 32 bytes of $x$-coordinate + 32 bytes of $y$-coordinate).
 
-`SigToPub` 封装了 `Ecrecover`，将返回的字节解析为 `ecdsa.PublicKey` 结构体：
+`SigToPub` wraps `Ecrecover`, parsing the returned bytes into an `ecdsa.PublicKey` struct:
 
 ```go
 // crypto/signature_cgo.go
@@ -524,9 +524,9 @@ func SigToPub(hash, sig []byte) (*ecdsa.PublicKey, error) {
 }
 ```
 
-### 签名合法性校验
+### Signature Validity Check
 
-`ValidateSignatureValues` 函数在公钥恢复之前校验签名参数的合法性：
+The `ValidateSignatureValues` function validates the signature parameters before public key recovery:
 
 ```go
 // crypto/crypto.go
@@ -548,55 +548,55 @@ func ValidateSignatureValues(v byte, r, s *big.Int, homestead bool) bool {
 }
 ```
 
-校验逻辑对应前文介绍的三条规则：
+The validation logic corresponds to the three rules introduced earlier:
 
-- $v$ 只能为 0 或 1（恢复标识的有效取值）
-- $r, s \in [1, n-1]$（签名参数的有效范围）
-- Homestead 之后，$s \leq n/2$（EIP-2 签名延展性修复）
+- $v$ must be either 0 or 1 (valid values for the recovery identifier)
+- $r, s \in [1, n-1]$ (valid range for signature parameters)
+- After Homestead, $s \leq n/2$ (EIP-2 signature malleability fix)
 
-## 总结
+## Summary
 
-ECDSA 在以太坊中承担三项核心功能：
+ECDSA serves three core functions in Ethereum:
 
-**签名生成**：发送者用私钥对交易哈希签名，产生 $(r, s, v)$ 三个参数，作为交易的身份凭证。签名过程引入随机数 $k$，确保同一私钥对不同交易的签名各不相同。
+**Signature generation**: The sender signs the transaction hash with their private key, producing three parameters $(r, s, v)$ that serve as the transaction's authentication credential. The signature process introduces a random number $k$ to ensure that the same private key produces different signatures for different transactions.
 
-**签名验证**：验证者用发送者公钥、交易哈希和签名 $(r, s)$ 校验签名是否合法。验证通过则证明交易确实由对应私钥持有者发起，且消息未被篡改。
+**Signature verification**: The verifier uses the sender's public key, transaction hash, and signature $(r, s)$ to check whether the signature is valid. A successful verification proves that the transaction was indeed initiated by the holder of the corresponding private key and that the message has not been tampered with.
 
-**公钥恢复**：仅通过消息哈希和签名 $(r, s, v)$ 即可反向推导出签名者公钥，进而计算出以太坊地址。这使得交易无需携带公钥，大幅节省了链上存储和 gas 成本。以太坊内置的 `ecrecover` 预编译合约（地址 `0x01`）即实现了这一功能，支撑了元交易、ERC-20 Permit 等链上签名验证场景。
+**Public key recovery**: Using only the message hash and signature $(r, s, v)$, the signer's public key can be reverse-derived, from which the Ethereum address can be computed. This eliminates the need to include the public key in transactions, significantly reducing on-chain storage and gas costs. Ethereum's built-in `ecrecover` precompiled contract (at address `0x01`) implements this functionality, supporting on-chain signature verification scenarios such as meta-transactions and ERC-20 Permit.
 
-**签名参数含义：**
+**Meaning of signature parameters:**
 
-- **$r$**：签名随机椭圆曲线点 $R = k \cdot G$ 的 $x$ 坐标对 $n$ 取模的值。$r$ 将签名与本次签名使用的随机数 $k$ 绑定。
-- **$s$**：由消息哈希 $z$、私钥 $d$ 和随机数 $k$ 共同计算得到，公式为 $s = k^{-1}(z + r \cdot d) \mod n$。$s$ 将签名与具体的消息内容和签名者私钥绑定。EIP-2 要求 $s \leq n/2$ 以消除签名延展性问题。
-- **$v$**：恢复标识符，标识签名时椭圆曲线点 $R$ 的 $y$ 坐标奇偶性。$v$ 使得公钥恢复成为可能——没有它，一个 $r$ 值对应两个候选公钥，无法确定唯一签名者。
+- **$r$**: The value of the $x$-coordinate of the random elliptic curve point $R = k \cdot G$, reduced modulo $n$. $r$ binds the signature to the random number $k$ used for this particular signing operation.
+- **$s$**: Computed jointly from the message hash $z$, private key $d$, and random number $k$, using the formula $s = k^{-1}(z + r \cdot d) \mod n$. $s$ binds the signature to the specific message content and the signer's private key. EIP-2 requires $s \leq n/2$ to eliminate the signature malleability problem.
+- **$v$**: The recovery identifier, indicating the parity of the $y$-coordinate of the elliptic curve point $R$ used during signing. $v$ makes public key recovery possible — without it, a single $r$ value would correspond to two candidate public keys, making it impossible to identify the unique signer.
 
-## 附录：费马小定理证明
+## Appendix: Proof of Fermat's Little Theorem
 
-**定理**：若 $p$ 是素数，$a$ 是任意整数，且 $\gcd(a, p) = 1$，则 $a^{p-1} \equiv 1 \pmod{p}$。
+**Theorem**: If $p$ is a prime number and $a$ is any integer with $\gcd(a, p) = 1$, then $a^{p-1} \equiv 1 \pmod{p}$.
 
-**证明**：
+**Proof**:
 
-因 $p$ 是素数，$1, 2, \ldots, p-1$ 都与 $p$ 互质，构成模 $p$ 的简化剩余系——即所有与 $p$ 互质的整数模 $p$ 后的集合，任意与 $p$ 互质的整数模 $p$ 的结果都落在这个集合中。
+Since $p$ is prime, $1, 2, \ldots, p-1$ are all coprime with $p$ and form the reduced residue system modulo $p$ — the set of all integers coprime with $p$ after reduction modulo $p$. Any integer coprime with $p$, when reduced modulo $p$, falls within this set.
 
-将简化剩余系的每个元素乘以 $a$，得到数列：
+Multiply each element of the reduced residue system by $a$ to obtain the sequence:
 
 $$a \cdot 1,\ a \cdot 2,\ a \cdot 3,\ \ldots,\ a \cdot (p-1)$$
 
-该数列模 $p$ 后具有两个性质：
+This sequence, when reduced modulo $p$, has two properties:
 
-- **非零性**：若存在 $k \in [1, p-1]$ 使得 $a \cdot k \equiv 0 \pmod{p}$，则 $p \mid a \cdot k$。因 $\gcd(a, p) = 1$ 且 $p$ 是素数，$p$ 必须整除 $k$，但 $k < p$，矛盾。
-- **互异性**：若 $a \cdot i \equiv a \cdot j \pmod{p}$（$i < j$），由消去律（$\gcd(a, p) = 1$）得 $i \equiv j \pmod{p}$，但 $i, j \in [1, p-1]$，矛盾。
+- **Non-zeroness**: If there exists $k \in [1, p-1]$ such that $a \cdot k \equiv 0 \pmod{p}$, then $p \mid a \cdot k$. Since $\gcd(a, p) = 1$ and $p$ is prime, $p$ must divide $k$, but $k < p$, which is a contradiction.
+- **Distinctness**: If $a \cdot i \equiv a \cdot j \pmod{p}$ ($i < j$), by the cancellation law ($\gcd(a, p) = 1$), we get $i \equiv j \pmod{p}$, but $i, j \in [1, p-1]$, which is a contradiction.
 
-因此该数列模 $p$ 后是 $1, 2, \ldots, p-1$ 的一个全排列。将数列所有元素相乘：
+Therefore, this sequence reduced modulo $p$ is a permutation of $1, 2, \ldots, p-1$. Multiplying all elements of the sequence together:
 
 $$(a \cdot 1) \cdot (a \cdot 2) \cdot \ldots \cdot (a \cdot (p-1)) \equiv 1 \cdot 2 \cdot \ldots \cdot (p-1) \pmod{p}$$
 
-左边提取 $p-1$ 个 $a$：
+Extracting the $p-1$ factors of $a$ from the left side:
 
 $$a^{p-1} \cdot (p-1)! \equiv (p-1)! \pmod{p}$$
 
-因 $(p-1)!$ 的所有因子都与 $p$ 互质，$\gcd((p-1)!, p) = 1$，由消去律两边消去 $(p-1)!$：
+Since all factors of $(p-1)!$ are coprime with $p$, we have $\gcd((p-1)!, p) = 1$. By the cancellation law, we can cancel $(p-1)!$ from both sides:
 
 $$a^{p-1} \equiv 1 \pmod{p}$$
 
-证明完毕。
+Proof complete.

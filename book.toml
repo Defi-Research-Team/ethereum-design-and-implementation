@@ -1,14 +1,14 @@
 [book]
 authors = ["Defi Research Team"]
-language = "zh"
+language = "en"
 src = "src"
-title = "以太坊设计与实现"
-description = "从设计到源码，深入理解以太坊的核心原理与工程实现"
+title = "Ethereum: Design and Implementation"
+description = "From design to source code — a deep dive into the core principles and engineering implementation of Ethereum"
 
 [build]
 build-dir = "book"
 
 [output.html]
-default-theme = "light"
+default-theme = "navy"
 mathjax-support = true
 git-repository-url = "https://github.com/Defi-Research-Team/ethereum-design-and-implementation"

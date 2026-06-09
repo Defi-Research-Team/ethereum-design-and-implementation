@@ -1,8 +1,8 @@
-# RLP 编码
+# RLP Encoding
 
-RLP（Recursive-Length prefix，递归长度前缀）是以太坊系统中广泛使用的编码工具。
+RLP (Recursive-Length Prefix) is a widely used encoding tool in the Ethereum system.
 
-对人类而言，一般使用的都是描述性很强的数据结构表示形式，比如下面这样的数据：
+For humans, data is typically represented in highly descriptive structured forms, such as the following:
 
 ```json
 {
@@ -11,239 +11,239 @@ RLP（Recursive-Length prefix，递归长度前缀）是以太坊系统中广泛
 }
 ```
 
-但对以太坊系统而言，其磁盘存储和网络传输的，都是 0101 这样的二进制序列。所以，需要将描述性很强的数据结构表示形式转为二进制序列，这就是编码。
+But for the Ethereum system, what gets stored on disk and transmitted over the network are binary sequences of 0s and 1s. Therefore, highly descriptive data structure representations need to be converted into binary sequences — this is what encoding does.
 
-在以太坊设计初期，已有不少成熟的编码方案，但这些方案包含了大量以太坊并不需要的功能模块，显得较为 “臃肿”。以太坊需要的是：
+In the early stages of Ethereum's design, there were already many mature encoding schemes available, but these schemes included numerous features that Ethereum did not need, making them rather "bloated." What Ethereum needed was:
 
-- **确定性**。区块链依赖于数据的哈希值来唯一标识和验证数据，对同一数据，其描述性的结构可能不一样，但编码后的结果必须完全一致。
-- **紧凑性**。区块链需要存储整个历史数据，数据也需要在网络中传播，越紧凑越节约系统资源。
-- **简洁性**。设计越简洁，编码规则越易于理解和实现，也越不易出错。在区块链这样对安全性要求极高的系统中，简单即是美——代码越简单，漏洞越少，审计越容易。
+- **Determinism**. The blockchain relies on data hashes to uniquely identify and verify data. For the same data, its descriptive structural representation may vary, but the encoded result must be completely identical.
+- **Compactness**. The blockchain needs to store the entire history of data, and data also needs to be propagated across the network. The more compact the data, the more system resources are conserved.
+- **Simplicity**. The simpler the design, the easier the encoding rules are to understand and implement, and the less prone they are to errors. In a system with extremely high security requirements like a blockchain, simplicity is beauty — the simpler the code, the fewer the vulnerabilities, and the easier the audit.
 
-> **阅读提示**
-> 如果对编码细节不感兴趣，可将 RLP 视为一个 “黑盒工具”：只需了解它能把数据编码成一串二进制数字，且通过解码能将这串二进制数字还原为人类可读懂的描述性数据即可，后续相关细节内容可直接跳过。待有实际需求（比如某些场景下需要自行解码交易数据）时，再回头研究具体原理即可。
+> **Reading Tip**
+> If you are not interested in encoding details, you can treat RLP as a "black-box tool": just understand that it can encode data into a sequence of binary digits, and that through decoding, this binary sequence can be restored to human-readable descriptive data. You can skip the subsequent details and return to study the specific principles when there is a practical need (for example, when you need to manually decode transaction data in certain scenarios).
 
-## 编码规则概要
+## Overview of Encoding Rules
 
-RLP 编码的核心思想是用"长度前缀"来标记数据的类型和长度。它将数据分为三类：单字节、字符串、列表，每类采用不同的编码规则。
-### 单字节编码
+The core idea of RLP encoding is to use "length prefixes" to mark the type and length of data. It divides data into three categories: single byte, string, and list, with each category using different encoding rules.
+### Single Byte Encoding
 
-对于单个字节，且值在 `[0x00, 0x7f]` 范围内，编码即原字节本身（不加任何前缀）。
+For a single byte with a value in the range `[0x00, 0x7f]`, the encoding is the byte itself (without any prefix).
 
-**示例：**
+**Examples:**
 
 - `0x00` → `0x00`
 - `0x7f` → `0x7f`
 
-### 字符串编码
+### String Encoding
 
-字符串编码分为三种情况：
+String encoding is divided into three cases:
 
-#### 空字符串
+#### Empty String
 
-空字符串编码为 `0x80`。
+An empty string is encoded as `0x80`.
 
-#### 短字符串（0-55 字节）
+#### Short String (0-55 bytes)
 
-字符串长度在 0-55 字节时：
+When the string length is 0-55 bytes:
 
-- 前缀 = `0x80` + 字符串长度
-- 后跟字符串内容
+- Prefix = `0x80` + string length
+- Followed by the string content
 
-**示例：**
+**Example:**
 
-- `"dog"` (长度 3) → `0x83` + `0x64` + `0x6F` + `0x67`
+- `"dog"` (length 3) → `0x83` + `0x64` + `0x6F` + `0x67`
 
-其中：`0x83` 是 RLP 前缀，`0x64`/`0x6F`/`0x67` 分别是字符 d/o/g 本身的 16 进制值。
+Where: `0x83` is the RLP prefix, and `0x64`/`0x6F`/`0x67` are the hexadecimal values of the characters d/o/g respectively.
 
-#### 长字符串（56 字节以上）
+#### Long String (56 bytes or more)
 
-字符串长度 ≥ 56 字节时：
+When the string length is ≥ 56 bytes:
 
-- 前缀 = `0xb7` + 长度本身的字节数
-- 后跟长度的编码（大端序）
-- 最后跟字符串内容
+- Prefix = `0xb7` + number of bytes needed to represent the length
+- Followed by the encoding of the length (big-endian)
+- Followed by the string content
 
-**示例：**
+**Example:**
 
-- 字符串长度为 1024（需要 2 字节表示）
-- 前缀 = `0xb7` + 2 = `0xb9`
-- 后跟长度 1024 的编码：`0x04` + `0x00`
-- 最后跟 1024 字节的字符串内容
+- String length is 1024 (requires 2 bytes to represent)
+- Prefix = `0xb7` + 2 = `0xb9`
+- Followed by the encoding of length 1024: `0x04` + `0x00`
+- Followed by 1024 bytes of string content
 
-### 列表编码
+### List Encoding
 
-列表编码是指将列表中所有元素递归编码后拼接，再对总长度加前缀。
+List encoding recursively encodes all elements in the list, concatenates them, and then adds a prefix based on the total length.
 
-#### 空列表
+#### Empty List
 
-空列表编码为 `0xc0`。
+An empty list is encoded as `0xc0`.
 
-#### 短列表（总载荷 0-55 字节）
+#### Short List (total payload 0-55 bytes)
 
-列表所有元素编码后的总长度在 0-55 字节时：
+When the total length of all encoded elements in the list is 0-55 bytes:
 
-- 前缀 = `0xc0` + 总长度
-- 后跟各元素的编码
+- Prefix = `0xc0` + total length
+- Followed by the encoding of each element
 
-**示例：**
+**Example:**
 
-- `["cat", "dog"]` → 编码后总长度 8（cat 和 dog 均为短字符串，RLP 编码后都占 4 字节）
+- `["cat", "dog"]` → total encoded length is 8 (both "cat" and "dog" are short strings, each occupying 4 bytes after RLP encoding)
 - `"cat"` → `0x83` + `0x63` + `0x61`+ `0x74`
 - `"dog"` → `0x83` + `0x64` + `0x6f` + `0x67`
-- 列表编码 → `0xc8` + `0x83636174` + `0x83646f67`
+- List encoding → `0xc8` + `0x83636174` + `0x83646f67`
 
-#### 长列表（总载荷 56 字节以上）
+#### Long List (total payload 56 bytes or more)
 
-列表所有元素编码后的总长度 ≥ 56 字节时：
+When the total length of all encoded elements in the list is ≥ 56 bytes:
 
-- 前缀 = `0xf7` + 长度本身的字节数
-- 后跟长度的编码（大端序）
-- 最后跟各元素的编码
+- Prefix = `0xf7` + number of bytes needed to represent the length
+- Followed by the encoding of the length (big-endian)
+- Followed by the encoding of each element
 
-### 关键边界情况
+### Key Boundary Cases
 
-- **长度恰好 55**：使用短编码规则（前缀 `0x80 + 55 = 0xb7`，此时前缀等于长字符串前缀的起始值，但由于长度本身不占用额外字节，仍属短编码）
-- **长度恰好 56**：使用长编码规则（前缀 `0xb7 + 1 = 0xb8`，后跟 1 字节的长度 `0x38`）
-- **空字符串 vs 单字节 0x00**：空字符串编码为 `0x80`，单字节 `0x00` 编码为 `0x00`
+- **Length exactly 55**: Uses the short encoding rule (prefix `0x80 + 55 = 0xb7`, at which point the prefix equals the starting value for long string prefixes, but since the length itself does not occupy additional bytes, it still falls under short encoding)
+- **Length exactly 56**: Uses the long encoding rule (prefix `0xb7 + 1 = 0xb8`, followed by 1 byte of length `0x38`)
+- **Empty string vs. single byte 0x00**: An empty string is encoded as `0x80`, while the single byte `0x00` is encoded as `0x00`
 
-### 整数类型的处理
+### Handling Integer Types
 
-以太坊中的整数需要先转换为字节串，再进行 RLP 编码：
+Integers in Ethereum need to be converted to byte strings before RLP encoding:
 
-- 使用大端序（Big-Endian）编码
-- 去掉前导零（除了数字 0 本身编码为空字符串）。注意这里所说的前导零是指有效位以外的 0，例如 0x000418，去除前导 0 后是 0x0418，而不是 0x418，04 是一个整体有效位，占 1 个字节。
+- Use big-endian encoding
+- Remove leading zeros (except that the number 0 itself is encoded as an empty string). Note that the leading zeros referred to here are zeros beyond the significant bits. For example, 0x000418 becomes 0x0418 after removing leading zeros, not 0x418, because 04 is a complete significant byte occupying 1 byte.
 
-**示例：**
+**Examples:**
 
-- 整数 `0` → 空字符串 → `0x80`
-- 整数 `1024` → 字节串 `[0x04, 0x00]` → `0x82` + `0x04` + `0x00`
-- 整数 `0x80` (128) → 字节串 `[0x80]` → `0x81` + `0x80`
-### 编码规则总结表
+- Integer `0` → empty string → `0x80`
+- Integer `1024` → byte string `[0x04, 0x00]` → `0x82` + `0x04` + `0x00`
+- Integer `0x80` (128) → byte string `[0x80]` → `0x81` + `0x80`
+### Encoding Rules Summary Table
 
-| 数据类型 | 长度范围         | 前缀计算方式       | 前缀范围         |
+| Data Type | Length Range | Prefix Calculation | Prefix Range |
 | ---- | ------------ | ------------ | ------------ |
-| 单字节  | [0x00, 0x7f] | 无前缀          | N/A          |
-| 空字符串 | 0            | 0x80         | 0x80         |
-| 短字符串 | 1-55         | 0x80 + 长度    | [0x81, 0xb7] |
-| 长字符串 | ≥56          | 0xb7 + 长度字节数 | [0xb8, 0xbf] |
-| 空列表  | 0            | 0xc0         | 0xc0         |
-| 短列表  | 总载荷 0-55     | 0xc0 + 总长度   | [0xc1, 0xf7] |
-| 长列表  | 总载荷 ≥56      | 0xf7 + 长度字节数 | [0xf8, 0xff] |
-## 编码示例
+| Single byte | [0x00, 0x7f] | No prefix | N/A |
+| Empty string | 0 | 0x80 | 0x80 |
+| Short string | 1-55 | 0x80 + length | [0x81, 0xb7] |
+| Long string | ≥56 | 0xb7 + length byte count | [0xb8, 0xbf] |
+| Empty list | 0 | 0xc0 | 0xc0 |
+| Short list | Total payload 0-55 | 0xc0 + total length | [0xc1, 0xf7] |
+| Long list | Total payload ≥56 | 0xf7 + length byte count | [0xf8, 0xff] |
+## Encoding Example
 
-我们通过一个完整的以太坊交易（Transaction）示例，展示 RLP 编码的过程。现阶段我们无需知道以太坊交易各个字段的具体含义，后续的专栏文章会进行详细讲解。
+We will demonstrate the RLP encoding process through a complete Ethereum transaction example. At this point, we do not need to know the specific meaning of each Ethereum transaction field; subsequent articles in this series will explain them in detail.
 
-### Transaction 结构
+### Transaction Structure
 
-最简单的交易结构，包含以下字段：
+The simplest transaction structure contains the following fields:
 
 ```
 [nonce, gasPrice, gasLimit, to, value, v, r, s]
 ```
 
-### 示例交易
+### Example Transaction
 
-假设 Alice 向 Bob 转账 1 ETH，交易数据如下：
+Suppose Alice transfers 1 ETH to Bob, with the following transaction data:
 
-- **nonce**: `0` (交易序号)
-- **gasPrice**: `0x4a817c800` (20 Gwei，即 20 × 10^9 wei，16 进制表示的整数)
-- **gasLimit**: `0x5208` (21000，16 进制表示的整数，标准 ETH 转账的 gas 限制)
-- **to**: `0x3535353535353535353535353535353535353535` (Bob 的地址，20 字节)
-- **value**: `0xde0b6b3a7640000` (10^18 wei，即 1ETH，16 进制表示的整数)
-- **v**: `0x1c` (签名恢复标识，16 进制表示的整数)
-- **r**: `0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef` (签名 r 值，32 字节)
-- **s**: `0x9876543210fedcba9876543210fedcba9876543210fedcba9876543210fedcba` (签名 s 值，32 字节)
+- **nonce**: `0` (transaction sequence number)
+- **gasPrice**: `0x4a817c800` (20 Gwei, i.e., 20 × 10^9 wei, an integer represented in hexadecimal)
+- **gasLimit**: `0x5208` (21000, an integer represented in hexadecimal, the standard gas limit for ETH transfers)
+- **to**: `0x3535353535353535353535353535353535353535` (Bob's address, 20 bytes)
+- **value**: `0xde0b6b3a7640000` (10^18 wei, i.e., 1 ETH, an integer represented in hexadecimal)
+- **v**: `0x1c` (signature recovery identifier, an integer represented in hexadecimal)
+- **r**: `0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef` (signature r value, 32 bytes)
+- **s**: `0x9876543210fedcba9876543210fedcba9876543210fedcba9876543210fedcba` (signature s value, 32 bytes)
 
-### 编码步骤
+### Encoding Steps
 
-> **说明**：编码后的结果都以 16 进制表示，但为了简洁，省略掉了前缀 `0x`。
+> **Note**: The encoded results are all represented in hexadecimal, but for brevity, the `0x` prefix is omitted.
 
-#### 步骤 1：对每个字段进行 RLP 编码
+#### Step 1: RLP Encode Each Field
 
 **1. nonce = 0**
 
-- 整数 0 转为字节串，去除前导 0 → 空字符串
-- 编码 → `80`
+- Integer 0 converted to byte string, with leading zeros removed → empty string
+- Encoding → `80`
 
 **2. gasPrice = 0x4a817c800**
 
-- 整数，转为大端序字节串为：`04 a8 17 c8 00` (5 字节)
-- 编码 → `85` + `04a817c800` = `8504a817c800`
+- Integer, converted to big-endian byte string: `04 a8 17 c8 00` (5 bytes)
+- Encoding → `85` + `04a817c800` = `8504a817c800`
 
 **3. gasLimit = 0x5208**
 
-- 整数，转为大端序字节串为：`52 08` (2 字节)
-- 编码 → `82` + `5208` = `825208`
+- Integer, converted to big-endian byte string: `52 08` (2 bytes)
+- Encoding → `82` + `5208` = `825208`
 
-**4. to = 0x353535...3535 (20 字节)**
+**4. to = 0x353535...3535 (20 bytes)**
 
-- 字节串：`3535353535353535353535353535353535353535`
-- 编码 → `94` + 地址字节串 = `943535353535353535353535353535353535353535`
+- Byte string: `3535353535353535353535353535353535353535`
+- Encoding → `94` + address byte string = `943535353535353535353535353535353535353535`
 
 **5. value = 0xde0b6b3a7640000**
 
-- 整数，转为字节串：`0d e0 b6 b3 a7 64 00 00]` (8 字节)
-- 编码 → `88` + `0de0b6b3a7640000` = `880de0b6b3a7640000`
+- Integer, converted to byte string: `0d e0 b6 b3 a7 64 00 00]` (8 bytes)
+- Encoding → `88` + `0de0b6b3a7640000` = `880de0b6b3a7640000`
 
 **6. v = 0x1c**
 
-- 单字节 `0x1c` 在 `[0x00, 0x7f]` 范围内
-- 编码 → `0x1c`
+- Single byte `0x1c` is in the `[0x00, 0x7f]` range
+- Encoding → `0x1c`
 
-**7. r = 0x1234567890abcdef... (32 字节)**
+**7. r = 0x1234567890abcdef... (32 bytes)**
 
-- 字节串：`1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef`
-- 编码 → `a0` + 32 字节 r 值 = `a01234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef`
+- Byte string: `1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef`
+- Encoding → `a0` + 32-byte r value = `a01234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef`
 
-**8. s = 0x9876543210fedcba... (32 字节)**
+**8. s = 0x9876543210fedcba... (32 bytes)**
 
-- 字节串：`9876543210fedcba9876543210fedcba9876543210fedcba9876543210fedcba`
-- 编码 → `a0` + 32 字节 s 值 = `a09876543210fedcba9876543210fedcba9876543210fedcba9876543210fedcba`
+- Byte string: `9876543210fedcba9876543210fedcba9876543210fedcba9876543210fedcba`
+- Encoding → `a0` + 32-byte s value = `a09876543210fedcba9876543210fedcba9876543210fedcba9876543210fedcba`
 
-#### 步骤 2：计算总长度
+#### Step 2: Calculate Total Length
 
-所有字段编码后的总长度 = 1 + 6 + 3 + 21 + 9 + 1 + 33 + 33 = 107 字节
+The total length of all encoded fields = 1 + 6 + 3 + 21 + 9 + 1 + 33 + 33 = 107 bytes
 
-#### 步骤 3：对列表整体编码
+#### Step 3: Encode the List as a Whole
 
-总长度 107 字节 ≥ 56，使用长列表编码：
+Total length of 107 bytes ≥ 56, use long list encoding:
 
-- 长度 107 需要用 1 字节表示（`6b`）
-- 前缀 = `f7` + 1 = `f8`
-- 后跟长度编码：`6b`
-- 最后拼接所有字段的编码
+- Length 107 requires 1 byte to represent (`6b`)
+- Prefix = `f7` + 1 = `f8`
+- Followed by length encoding: `6b`
+- Finally, concatenate the encoding of all fields
 
-### 最终编码结果
+### Final Encoding Result
 
-> **注意**：为了方便阅读，每个元素间用了空格隔开，实际结果中是没有空格的！
+> **Note**: Spaces are added between each element for readability; the actual result contains no spaces!
 
 ```text
 f86b 80 8504a817c800 825208 943535353535353535353535353535353535353535 880de0b6b3a7640000 1c a01234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef a09876543210fedcba9876543210fedcba9876543210fedcba9876543210fedcba
 ```
-### 编码前后对比
+### Before and After Encoding Comparison
 
-| 字段       | 原始值                       | RLP 编码             |
+| Field | Original Value | RLP Encoding |
 | -------- | ------------------------- | ------------------ |
-| nonce    | 0                         | 80                 |
-| gasPrice | 0x4a817c800 (20 Gwei)     | 8504a817c800       |
-| gasLimit | 0x5208 (21000)            | 825208             |
-| to       | 0x3535...3535 (20 字节)     | 943535...3535      |
-| value    | 0xde0b6b3a7640000 (1 ETH) | 880de0b6b3a7640000 |
-| v        | 0x1c                      | 1c                 |
-| r        | 0x1234...cdef (32 字节)     | a01234...cdef      |
-| s        | 0x9876...dcba (32 字节)     | a09876...dcba      |
+| nonce | 0 | 80 |
+| gasPrice | 0x4a817c800 (20 Gwei) | 8504a817c800 |
+| gasLimit | 0x5208 (21000) | 825208 |
+| to | 0x3535...3535 (20 bytes) | 943535...3535 |
+| value | 0xde0b6b3a7640000 (1 ETH) | 880de0b6b3a7640000 |
+| v | 0x1c | 1c |
+| r | 0x1234...cdef (32 bytes) | a01234...cdef |
+| s | 0x9876...dcba (32 bytes) | a09876...dcba |
 
-通过这个示例可以看到，RLP 将复杂的交易结构编码为一串紧凑的字节序列，每个部分都可以通过解析前缀长度来正确解码。
+Through this example, we can see that RLP encodes complex transaction structures into a compact byte sequence, where each part can be correctly decoded by parsing the prefix length.
 
-## go-ethereum 中的实现
+## Implementation in go-ethereum
 
-go-ethereum 的 RLP 编码位于 rlp package，本节深入分析其核心编码实现逻辑。
+The RLP encoding in go-ethereum is located in the rlp package. This section provides an in-depth analysis of its core encoding implementation logic.
 
-编码逻辑的实现思路很直接：对于简单的数据类型，例如整数或字符串，应用前文所述的编码规则进行编码；对于复合数据类型，逐一拆解为简单类型后按规则进行编码。
+The implementation approach for encoding logic is straightforward: for simple data types such as integers or strings, the encoding rules described earlier are applied directly; for composite data types, they are decomposed into simple types one by one and then encoded according to the rules.
 
-### 编码入口
+### Encoding Entry Point
 
-编码的入口函数是 `EncodeToBytes`，它将任意值编码为 RLP 字节序列：
+The entry function for encoding is `EncodeToBytes`, which encodes any value into an RLP byte sequence:
 
 ```go
 // rlp/encode.go
@@ -259,11 +259,11 @@ func EncodeToBytes(val interface{}) ([]byte, error) {
 }
 ```
 
-入口函数十分简单，因为所有的编码的逻辑都封装在 `buf.encode` 中，`buf` 的类型是 `encBuffer`，负责存储编码全过程中编码值的中间结果，并在最后将这些中间结果转换为最终编码结果。
+The entry function is quite simple because all the encoding logic is encapsulated within `buf.encode`. The type of `buf` is `encBuffer`, which is responsible for storing intermediate results throughout the entire encoding process and converting them into the final encoded result at the end.
 
-### 核心数据结构：encBuffer
+### Core Data Structure: encBuffer
 
-`encBuffer`，定义如下：
+`encBuffer` is defined as follows:
 
 ```go
 // rlp/encbuffer.go
@@ -276,14 +276,14 @@ type encBuffer struct {
 }
 ```
 
-各字段的作用：
+The purpose of each field:
 
-- `str`：存储所有简单类型（不含列表结构的前缀，但包含列表中的元素）编码后的结果
-- `lheads`：存储所有列表结构的信息，用于处理嵌套列表（下方的说明和后续给出的例子会帮助大家更好地理解其用途）
-- `lhsize`：所有列表结构编码**前缀**的总大小
-- `sizebuf`：辅助缓冲区，用于临时存储长度的编码
+- `str`: Stores the encoded results of all simple types (excluding list structure prefixes, but including elements within lists)
+- `lheads`: Stores information about all list structures, used for handling nested lists (the explanation below and the example that follows will help you better understand its purpose)
+- `lhsize`: The total size of all encoded list structure **prefixes**
+- `sizebuf`: Auxiliary buffer for temporarily storing length encodings
 
-`listhead` 结构体的定义：
+The `listhead` struct is defined as:
 
 ```go
 // rlp/encode.go
@@ -294,23 +294,23 @@ type listhead struct {
 }
 ```
 
-`lheads` 的存在是为了处理列表的嵌套。根据前文所述的列表编码规则：对列表所有元素编码后，根据结果长度生成前缀，前缀 + 所有元素编码结果作为列表的编码结果。如果包含嵌套列表，这就是一个递归过程。当遇到一个列表时，无法立即知道其前缀值，只有将内部元素全部编码完毕后才可计算。`lheads` 用来暂存当前列表在 `str` 中的位置以及内部元素编码后的总长度（内部元素全部编码完后进行更新），生成最终结果时，就能够根据这些信息，将列表的前缀值插入正确位置。
+The existence of `lheads` is to handle list nesting. According to the list encoding rules described earlier: after encoding all elements of a list, a prefix is generated based on the resulting length, and the prefix + all element encoding results form the list's encoding result. If nested lists are involved, this becomes a recursive process. When encountering a list, the prefix value cannot be determined immediately; it can only be calculated after all internal elements have been fully encoded. `lheads` is used to temporarily store the current list's position in `str` and the total length of its internal elements after encoding (updated when all internal elements have been fully encoded). When generating the final result, the list's prefix value can be inserted at the correct position based on this information.
 
-😣听着稍显复杂，不过不用着急，后面的例子会帮助大家更好地理解其用途。
+This may sound a bit complicated, but don't worry — the example that follows will help you better understand its purpose.
 
-### 字符串编码
+### String Encoding
 
-`encBuffer` 定义了 `encodeStringHeader` 方法，实现了字符串编码的前缀计算逻辑，对应前文所述的字符串编码规则：
+`encBuffer` defines the `encodeStringHeader` method, which implements the prefix calculation logic for string encoding, corresponding to the string encoding rules described earlier:
 
 ```go
 // rlp/encbuffer.go
 
 func (buf *encBuffer) encodeStringHeader(size int) {
     if size < 56 {
-        // 短字符串：前缀 = 0x80 + size
+        // Short string: prefix = 0x80 + size
         buf.str = append(buf.str, 0x80+byte(size))
     } else {
-        // 长字符串：前缀 = 0xB7 + 长度字节数
+        // Long string: prefix = 0xB7 + length byte count
         sizesize := putint(buf.sizebuf[1:], uint64(size))
         buf.sizebuf[0] = 0xB7 + byte(sizesize)
         buf.str = append(buf.str, buf.sizebuf[:sizesize+1]...)
@@ -318,21 +318,21 @@ func (buf *encBuffer) encodeStringHeader(size int) {
 }
 ```
 
-这个函数精确实现了前文描述的规则：
+This function precisely implements the rules described earlier:
 
-- 长度 < 56：使用 `0x80` + size 作为单字节前缀
-- 长度 ≥ 56：使用 `0xB7` + 长度字节数，后跟长度的编码
+- Length < 56: Use `0x80` + size as a single-byte prefix
+- Length ≥ 56: Use `0xB7` + length byte count, followed by the length encoding
 
-### 整数编码
+### Integer Encoding
 
-`writeUint64` 方法负责将整数编码为 RLP 格式。整数编码首先将整数转为字节串，然后调用字符串编码逻辑：
+The `writeUint64` method is responsible for encoding integers into RLP format. Integer encoding first converts the integer to a byte string, then invokes the string encoding logic:
 
 ```go
 // rlp/encbuffer.go
 
 func (buf *encBuffer) writeUint64(i uint64) {
     if i == 0 {
-        // 去除前导 0 后，等价于空字符串
+        // After removing leading zeros, equivalent to an empty string
         buf.str = append(buf.str, 0x80)
     } else if i < 128 {
         // fits single byte, no string header
@@ -345,13 +345,13 @@ func (buf *encBuffer) writeUint64(i uint64) {
 }
 ```
 
-关键点：
+Key points:
 
-- 整数 0 编码为空字符串 → `0x80`
-- 整数 < 128（0x80）编码为单字节本身，符合单字节规则
-- 整数 ≥ 128：先编码长度，再加上前缀 `0x80` + 长度字节数
+- Integer 0 is encoded as an empty string → `0x80`
+- Integers < 128 (0x80) are encoded as the single byte itself, following the single byte rule
+- Integers ≥ 128: First encode the length, then add the prefix `0x80` + length byte count
 
-对于大整数，`writeBigInt` 方法使用类似的逻辑：
+For large integers, the `writeBigInt` method uses similar logic:
 
 ```go
 // rlp/encbuffer.go
@@ -362,7 +362,7 @@ func (buf *encBuffer) writeBigInt(i *big.Int) {
         buf.writeUint64(i.Uint64())
         return
     }
-    // 计算最小字节长度
+    // Calculate minimum byte length
     length := ((bitlen + 7) & -8) >> 3
     buf.encodeStringHeader(length)
     buf.str = append(buf.str, make([]byte, length)...)
@@ -371,11 +371,11 @@ func (buf *encBuffer) writeBigInt(i *big.Int) {
 }
 ```
 
-使用 `(bitlen + 7) & -8) >> 3` 计算最小字节长度，`math.ReadBits` 将大整数按大端序写入字节切片。
+It uses `(bitlen + 7) & -8) >> 3` to calculate the minimum byte length, and `math.ReadBits` writes the large integer into the byte slice in big-endian order.
 
-### 列表编码
+### List Encoding
 
-列表编码通过 `list` 和 `listEnd` 方法协作完成：
+List encoding is accomplished through the `list` and `listEnd` methods working together:
 
 ```go
 // rlp/encbuffer.go
@@ -390,20 +390,20 @@ func (buf *encBuffer) listEnd(index int) {
     lh := &buf.lheads[index]
     lh.size = buf.size() - lh.offset - lh.size
     if lh.size < 56 {
-	    // 短列表规则，RLP 前缀仅占用 1 个字节
+        // Short list rule, RLP prefix occupies only 1 byte
         buf.lhsize++ // length encoded into kind tag
     } else {
-        // RLP 前缀占用 1 + intsize(lh.size) 个字节
+        // RLP prefix occupies 1 + intsize(lh.size) bytes
         buf.lhsize += 1 + intsize(uint64(lh.size))
     }
 }
 ```
 
-`list()` 方法创建一个新的列表头，并将其添加到 `lheads` 栈中，返回该列表头的索引。`listEnd(index)` 方法在列表的所有元素编码完毕后调用，计算该列表的总大小（`size`），并更新 `lhsize`。
+The `list()` method creates a new list header and adds it to the `lheads` stack, returning the index of that list header. The `listEnd(index)` method is called after all elements of the list have been encoded, calculating the total size (`size`) of the list and updating `lhsize`.
 
-### 编码示例
+### Encoding Example
 
-结合上面的数据结构和方法，我们以下方的 `Person` 结构体为例，详细追踪整个编码过程中代码的调用逻辑，理解这些数据结构和方法的实际作用。初始数据：
+Combining the data structures and methods described above, we will use the following `Person` struct as an example to trace the code calling logic throughout the entire encoding process in detail, helping you understand the practical roles of these data structures and methods. Initial data:
 
 ```go
 Person{
@@ -413,7 +413,7 @@ Person{
 }
 ```
 
-#### 步骤 1：初始化编码缓冲区
+#### Step 1: Initialize Encoding Buffer
 
 ```go
 buf := getEncBuffer()
@@ -422,105 +422,105 @@ buf := getEncBuffer()
 // buf.lhsize = 0
 ```
 
-#### 步骤 2：编码结构体（视为列表）
+#### Step 2: Encode the Struct (Treated as a List)
 
-通过反射得知 `Person` 是 `struct`，在 RLP 中被编码为列表。首先调用 `list()` 方法，表示开始进行列表结构的编码：
+Through reflection, we know that `Person` is a `struct`, which is encoded as a list in RLP. First, the `list()` method is called to indicate the start of list structure encoding:
 
 ```go
-lh := buf.list()  // 返回 0
+lh := buf.list()  // returns 0
 // buf.lheads = [{offset: 0, size: 0}]
 // buf.lhsize = 0
 ```
 
-由于列表在起始位置，所以其偏移（offset）为 0，size 目前未知。
-#### 步骤 3：编码 Name 字段
+Since the list is at the starting position, its offset is 0, and the size is currently unknown.
+#### Step 3: Encode the Name Field
 
-`Name` 字段值为 `"hello"`，长度为 5，是短字符串。调用 `encodeStringHeader` 和 `writeString`：
+The `Name` field has a value of `"hello"` with a length of 5, which is a short string. Call `encodeStringHeader` and `writeString`:
 
 ```go
 buf.writeString("hello")
 // buf.str = [0x85, 'h', 'e', 'l', 'l', 'o']
 ```
 
-编码结果：`0x85` (前缀 0x80 + 5) + `"hello"` = `8568656c6c6f`
+Encoding result: `0x85` (prefix 0x80 + 5) + `"hello"` = `8568656c6c6f`
 
-#### 步骤 4：编码 Age 字段
+#### Step 4: Encode the Age Field
 
-`Age` 字段值为 `33`，是单字节整数且 < 128。调用 `writeUint64(33)`：
+The `Age` field has a value of `33`, which is a single-byte integer and < 128. Call `writeUint64(33)`:
 
 ```go
 buf.writeUint64(33)
 // buf.str = [0x85, 'h', 'e', 'l', 'l', 'o', 0x21]
 ```
 
-编码结果：`0x21` (33 的十六进制)
+Encoding result: `0x21` (hexadecimal for 33)
 
-#### 步骤 5：编码 Hobbies 字段（嵌套列表）
+#### Step 5: Encode the Hobbies Field (Nested List)
 
-`Hobbies` 是 `[]string` 类型，需要编码为列表。
+`Hobbies` is of type `[]string` and needs to be encoded as a list.
 
-**步骤 5.1：开始内层列表**
+**Step 5.1: Start Inner List**
 
 ```go
-lh_inner := buf.list()  // 返回 1
+lh_inner := buf.list()  // returns 1
 // buf.lheads = [{offset: 0, size: 0}, {offset: 7, size: 0}]
 ```
 
-`buf.str` 已经存储了 Name 和 Age 编码的值，当前长度为 7，因此 offset = 7，表示内层列表是在 7 这个位置开始的，size 目前未知。
+`buf.str` has already stored the encoded values for Name and Age, with a current length of 7, so offset = 7, indicating that the inner list starts at position 7. The size is currently unknown.
 
-**步骤 5.2：编码 "basketball"**
+**Step 5.2: Encode "basketball"**
 
 ```go
 buf.writeString("basketball")
 // buf.str = [..., 0x8a, 'b', 'a', 's', 'k', 'e', 't', 'b', 'a', 'l', 'l']
 ```
 
-"basketball" 长度为 10，前缀 = `0x80 + 10 = 0x8a`
+"basketball" has a length of 10, prefix = `0x80 + 10 = 0x8a`
 
-**步骤 5.3：编码 "fishing"**
+**Step 5.3: Encode "fishing"**
 
 ```go
 buf.writeString("fishing")
 // buf.str = [..., 0x87, 'f', 'i', 's', 'h', 'i', 'n', 'g']
 ```
 
-"fishing" 长度为 7，前缀 = `0x80 + 7 = 0x87`
+"fishing" has a length of 7, prefix = `0x80 + 7 = 0x87`
 
-此时 `buf.str` 的完整内容：
+At this point, the complete contents of `buf.str`:
 
 ```
 [0x85, 'h', 'e', 'l', 'l', 'o', 0x21, 0x8a, 'b', 'a', 's', 'k', 'e', 't', 'b', 'a', 'l', 'l', 0x87, 'f', 'i', 's', 'h', 'i', 'n', 'g']
 ```
 
-总长度为 25 字节。
+Total length is 25 bytes.
 
-**步骤 5.4：结束内层列表**
+**Step 5.4: End Inner List**
 
 ```go
 buf.listEnd(1)
 // lh_inner.size = buf.size() - lh_inner.offset - lh_inner.size
 //               = 25 - 7 - 0 = 18
 // buf.lheads = [{offset: 0, size: 0}, {offset: 7, size: 18}]
-// buf.lhsize = 1 (因为 18 < 56，列表头只占 1 字节)
+// buf.lhsize = 1 (because 18 < 56, the list header occupies only 1 byte)
 ```
 
-内层列表的总长度（包括所有元素）为 18 字节，使用短列表编码：前缀 = `0xC0 + 18 = 0xD2`
+The total length of the inner list (including all elements) is 18 bytes, using short list encoding: prefix = `0xC0 + 18 = 0xD2`
 
-#### 步骤 6：结束外层列表
+#### Step 6: End Outer List
 
 ```go
 buf.listEnd(0)
 // lh.size = buf.size() - lh.offset - lh.size
 //        = 25 - 0 - 1 = 24
 // buf.lheads = [{offset: 0, size: 24}, {offset: 7, size: 18}]
-// buf.lhsize = 2 (两个列表头各占 1 字节)
+// buf.lhsize = 2 (two list headers each occupying 1 byte)
 ```
 
-外层列表的总长度为 24 字节，使用短列表编码：前缀 = `0xC0 + 24 = 0xD8`
+The total length of the outer list is 24 bytes, using short list encoding: prefix = `0xC0 + 24 = 0xD8`
 
-#### 步骤 7：生成最终结果
+#### Step 7: Generate Final Result
 
-调用 `buf.makeBytes()` 生成最终编码结果：
+Call `buf.makeBytes()` to generate the final encoding result:
 
 ```go
 // rlp/encbuffer.go
@@ -548,13 +548,13 @@ func (buf *encBuffer) copyTo(dst []byte) {
 }
 ```
 
-`copyTo` 方法的逻辑是遍历所有列表头，按照正确的顺序将字符串数据和列表头写入输出缓冲区。对于每个列表头：
+The logic of the `copyTo` method is to iterate through all list headers, writing string data and list headers into the output buffer in the correct order. For each list header:
 
-1. 将该列表头之前的字符串数据复制到输出
-2. 编码并写入该列表头
-3. 更新位置指针
+1. Copy the string data before this list header to the output
+2. Encode and write this list header
+3. Update position pointers
 
-`listhead.encode` 方法：
+The `listhead.encode` method:
 
 ```go
 // rlp/encode.go
@@ -574,37 +574,37 @@ func puthead(buf []byte, smalltag, largetag byte, size uint64) int {
 }
 ```
 
-对于外层列表，`head.size = 24`，`puthead` 生成前缀 `0xC0 + 24 = 0xD8`。
+For the outer list, `head.size = 24`, and `puthead` generates the prefix `0xC0 + 24 = 0xD8`.
 
-对于内层列表，`head.size = 18`，`puthead` 生成前缀 `0xC0 + 18 = 0xD2`。
+For the inner list, `head.size = 18`, and `puthead` generates the prefix `0xC0 + 18 = 0xD2`.
 
-#### 最终编码结果
+#### Final Encoding Result
 
 ```
-D8                    → 外层列表前缀 (0xC0 + 24)
+D8                    → Outer list prefix (0xC0 + 24)
 ────────────────────────────────────────
-85                    → "hello" 的前缀 (0x80 + 5)
+85                    → "hello" prefix (0x80 + 5)
 68 65 6C 6C 6F        → "hello"
 21                    → 33 (Age)
-D2                    → 内层列表前缀 (0xC0 + 18)
+D2                    → Inner list prefix (0xC0 + 18)
 ────────────────────────────────────────
-8A                    → "basketball" 的前缀 (0x80 + 10)
+8A                    → "basketball" prefix (0x80 + 10)
 62 61 73 6B 65 74 62 61 6C 6C → "basketball"
-87                    → "fishing" 的前缀 (0x80 + 7)
+87                    → "fishing" prefix (0x80 + 7)
 66 69 73 68 69 6E 67  → "fishing"
 ```
 
-完整编码（十六进制）：
+Complete encoding (hexadecimal):
 
 ```
 D8 8568656C6C6F21 D2 8A6261736B657462616C6C87 66697368696E67
 ```
 
-通过这个示例可以看到，go-ethereum 的 RLP 实现将复杂的嵌套结构编码为一串紧凑的字节序列。`encBuffer` 通过 `str` 存储所有字符串内容，`lheads` 存储列表头部信息，在 `listEnd` 时计算每个列表的总大小，最后通过 `copyTo` 将所有部分按正确顺序组装成最终结果。
+Through this example, we can see that go-ethereum's RLP implementation encodes complex nested structures into a compact byte sequence. `encBuffer` uses `str` to store all string content, `lheads` to store list header information, calculates the total size of each list when `listEnd` is called, and finally assembles all parts in the correct order through `copyTo` to produce the final result.
 
-解码是编码的逆过程，实现思路类似，关键是从字节序列的前缀中解析得到元素的类型和值的长度，具体可参考 `decode.go` 等文件中有关的代码，篇幅所限，这里不再赘述。
-## 总结
+Decoding is the inverse process of encoding, with a similar implementation approach. The key is to parse the element type and value length from the prefix in the byte sequence. For details, refer to the relevant code in `decode.go` and other files. Due to space constraints, this will not be elaborated further here.
+## Summary
 
-RLP 编码规则相对简单，但在以太坊系统中应用极为广泛。系统内大量数据（如交易信息、区块数据等）的存储与网络传输，均需经过 RLP 编码处理，后续学习或开发中，我们会在多个核心模块中频繁接触到它。
+RLP encoding rules are relatively simple, but they are applied extremely widely in the Ethereum system. The storage and network transmission of a large amount of data within the system (such as transaction information, block data, etc.) all require RLP encoding. We will encounter it frequently in multiple core modules during subsequent study or development.
 
-在实际开发场景中，各主流编程语言都有成熟的 RLP 开源库，开发者基本无需手动编写编码逻辑，直接调用库中封装好的 API 即可完成操作，无需深入关注底层实现细节；仅在极少数特殊场景（如定制化编码需求、底层库适配问题）下，才需参考官方 RLP 规范手动实现编解码逻辑。
+In practical development scenarios, all major programming languages have mature open-source RLP libraries available. Developers generally do not need to write encoding logic manually; they can simply call the APIs encapsulated in the libraries to complete the operations without delving into the underlying implementation details. Only in rare special scenarios (such as customized encoding requirements or underlying library adaptation issues) would you need to refer to the official RLP specification to manually implement encoding and decoding logic.

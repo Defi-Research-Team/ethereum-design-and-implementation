@@ -1,63 +1,63 @@
-# Merkle Tree 与 Patricia Trie
+# Merkle Tree and Patricia Trie
 
-以太坊的核心状态之一是账户余额，即一组 address → balance 的映射关系——每个以太坊地址对应一个余额。以太坊系统的核心功能之一是存储这些状态，并维护状态的更新与查询。
+One of Ethereum's core states is account balances — a set of address → balance mappings, where each Ethereum address corresponds to a balance. A core function of the Ethereum system is to store these states, and maintain state updates and queries.
 
-看到这种映射结构，我们很自然地就会想到用哈希表来实现：address 作 key，balance 作 value，查找和更新都只需要常数时间复杂度。但以太坊是分布式系统，系统的每个节点都存储着一份状态副本，而不同节点的副本可能不一样（可能是某个节点因网络延迟未同步至最新状态，也可能是程序 BUG 导致存储了错误的状态，任何原因都有可能）。假设 A 节点记录地址 `0xabc...` 有 100 ETH，B 节点记录同一地址有 101 ETH。作为用户，查余额时问 A 得到 100，问 B 得到 101，该信谁？更坏的情况，B 恶意告诉我们余额只有 90，我们怎么知道它在骗人？
+Seeing this mapping structure, we might naturally think of using a hash table: address as key, balance as value, with both lookup and update requiring only constant time complexity. However, Ethereum is a distributed system, where every node stores a copy of the state, and copies on different nodes may differ (perhaps a node hasn't synced to the latest state due to network latency, or perhaps a program bug has caused it to store an incorrect state — any reason is possible). Suppose node A records address `0xabc...` as having 100 ETH, while node B records the same address as having 101 ETH. As a user, querying A gives 100 and querying B gives 101 — which should you believe? Worse yet, B could maliciously tell us the balance is only 90; how would we know it's lying?
 
-在哈希表方案下，验证余额真实性的唯一方式是获取一份完整的权威状态副本，逐一比对。但对普通用户而言代价极高——以太坊完整状态现在以 TB 计，而我们可能只想查一下自己的余额，并不想同步整个以太坊的状态。
+Under the hash table approach, the only way to verify the authenticity of a balance is to obtain a complete authoritative state copy and compare entry by entry. But this is prohibitively expensive for ordinary users — Ethereum's full state now measures in the terabytes, and we might only want to check our own balance, not sync the entire Ethereum state.
 
-简单的哈希表数据结构不可行，需要设计更加精巧的数据结构。以太坊采用 Merkle Tree 与 Patricia Trie 结合的数据结构解决了上述查询和验证问题。本文将独立讲解 Merkle Tree 和 Patricia Trie 这两种基础数据结构，下一章将讲解以太坊如何将二者结合。
+A simple hash table data structure won't work; a more sophisticated data structure is needed. Ethereum uses a data structure that combines Merkle Tree and Patricia Trie to solve the query and verification problems described above. This chapter will independently explain the two fundamental data structures, Merkle Tree and Patricia Trie. The next chapter will explain how Ethereum combines the two.
 
 ## Merkle Tree
 
-为了解决高效验证数据的问题，以太坊使用 Merkle Tree。
+To solve the problem of efficient data verification, Ethereum uses the Merkle Tree.
 
-Merkle Tree 由三种节点组成：
+A Merkle Tree consists of three types of nodes:
 
-- **叶子节点**：最底层，每个叶子节点存储一个原始数据块的哈希值，$h_i = H(d_i)$，其中 $d_i$ 是第 $i$ 个数据块。
-- **中间节点**：每个中间节点存储其两个子节点哈希值拼接后再哈希的结果，$h_{parent} = H(h_{left} \| h_{right})$，$\|$ 表示拼接
-- **根节点**：最顶层，即 Merkle Root，代表整棵树所有数据的"数字指纹"，从叶子节点逐层向上计算，最终得到唯一的 Merkle Root
+- **Leaf node**: The bottom level. Each leaf node stores the hash of a raw data block, $h_i = H(d_i)$, where $d_i$ is the $i$-th data block.
+- **Intermediate node**: Each intermediate node stores the hash of the concatenation of its two children's hash values, $h_{parent} = H(h_{left} \| h_{right})$, where $\|$ denotes concatenation.
+- **Root node**: The top level, i.e., the Merkle Root, which represents the "digital fingerprint" of all data in the tree. It is computed layer by layer from the leaf nodes upward, ultimately yielding a unique Merkle Root.
 
-任何数据块的修改都会导致从该叶子节点到根节点路径上的所有哈希值发生变化，最终 Merkle Root 改变——这就是 Merkle Tree 检测篡改的原理。
+Any modification to a data block will cause all hash values along the path from that leaf node to the root node to change, ultimately altering the Merkle Root — this is the principle by which the Merkle Tree detects tampering.
 
-### 构建过程示例
+### Construction Example
 
-假设以太坊中有 4 个账户，我们用 Merkle Tree 存储它们的余额：
+Suppose there are 4 accounts in Ethereum, and we use a Merkle Tree to store their balances:
 
-| 账户 | 余额   |
+| Account | Balance |
 | ---- | ------ |
-| A    | 10 ETH |
-| B    | 20 ETH |
-| C    | 30 ETH |
-| D    | 40 ETH |
+| A | 10 ETH |
+| B | 20 ETH |
+| C | 30 ETH |
+| D | 40 ETH |
 
-**步骤 1：计算叶子节点**
+**Step 1: Compute leaf nodes**
 
-对每个账户的余额数据分别计算哈希：
+Calculate the hash of each account's balance data separately:
 
-$$h_A = H(\text{A 的余额数据})$$
+$$h_A = H(\text{A's balance data})$$
 
-$$h_B = H(\text{B 的余额数据})$$
+$$h_B = H(\text{B's balance data})$$
 
-$$h_C = H(\text{C 的余额数据})$$
+$$h_C = H(\text{C's balance data})$$
 
-$$h_D = H(\text{D 的余额数据})$$
+$$h_D = H(\text{D's balance data})$$
 
-**步骤 2：计算中间节点**
+**Step 2: Compute intermediate nodes**
 
-将相邻两个叶子节点的哈希值拼接后哈希：
+Concatenate and hash the hash values of adjacent leaf nodes:
 
 $$h_{AB} = H(h_A \| h_B)$$
 
 $$h_{CD} = H(h_C \| h_D)$$
 
-**步骤 3：计算根节点**
+**Step 3: Compute the root node**
 
-将两个中间节点的哈希值拼接后哈希：
+Concatenate and hash the hash values of the two intermediate nodes:
 
 $$Root = H(h_{AB} \| h_{CD})$$
 
-完整的树结构如下：
+The complete tree structure is as follows:
 
 ```
             [Root]
@@ -69,63 +69,63 @@ $$Root = H(h_{AB} \| h_{CD})$$
        A    B    C    D
 ```
 
-这个 Root 就是这 4 个账户余额数据的"数字指纹"——任何账户的余额被篡改，Root 都会改变。
+This Root is the "digital fingerprint" of the balance data for all 4 accounts — if any account's balance is tampered with, the Root will change.
 
-上面的例子有 4 个叶子节点（偶数），每层都能两两配对。如果叶子节点数量是奇数，我们可以将最后一个叶子节点复制一份凑成偶数。
+The example above has 4 leaf nodes (an even number), so every layer can be paired up. If the number of leaf nodes is odd, we can duplicate the last leaf node to make it even.
 
-### Merkle Proof：存在性证明
+### Merkle Proof: Membership Proof
 
-Merkle Tree 最强大的能力是 Merkle Proof：**在不拥有整棵树的情况下，验证某个数据块确实属于这棵树。**
+The most powerful capability of the Merkle Tree is the Merkle Proof: **verifying that a data block truly belongs to the tree without possessing the entire tree.**
 
-假设你想验证账户 C 的余额是否正确。你首先通过某种方式得到正确的 Merkle Root，但你不信任当前查询数据的节点。
+Suppose you want to verify whether account C's balance is correct. You first obtain the correct Merkle Root through some means, but you don't trust the node you're currently querying for data.
 
-**验证过程：**
+**Verification process:**
 
-1. 查询节点返回：账户 C 的余额数据 + Merkle Proof
-2. Merkle Proof 包含从账户 C 到 Root 路径上所有**兄弟节点**的哈希值
+1. The queried node returns: account C's balance data + Merkle Proof
+2. The Merkle Proof contains the hash values of all **sibling nodes** along the path from account C to the Root
 
-对于 4 个账户的树，验证账户 C 的 Proof 只需要两个哈希值：**$h_D$**（C 的兄弟）和 **$h_{AB}$**（$h_{CD}$ 的兄弟）。
+For a tree with 4 accounts, verifying account C's proof requires only two hash values: **$h_D$** (C's sibling) and **$h_{AB}$** (the sibling of $h_{CD}$).
 
-验证步骤：
+Verification steps:
 
-1. 计算 C 的哈希：$h_C' = H(\text{C 的余额数据})$
-2. 与兄弟 $h_D$ 拼接计算：$h_{CD}' = H(h_C' \| h_D)$
-3. 与兄弟 $h_{AB}$ 拼接计算：$Root' = H(h_{AB} \| h_{CD}')$
-4. 对比 $Root'$ 与已知的正确 Root：相等则验证通过
+1. Compute C's hash: $h_C' = H(\text{C's balance data})$
+2. Concatenate with sibling $h_D$ and compute: $h_{CD}' = H(h_C' \| h_D)$
+3. Concatenate with sibling $h_{AB}$ and compute: $Root' = H(h_{AB} \| h_{CD}')$
+4. Compare $Root'$ with the known correct Root: if they are equal, verification passes
 
 ```
-            [Root']  ← 对比已知 Root
+            [Root']  ← compare with known Root
            /      \
-        [hAB]    [hCD']  ← 计算
+        [hAB]    [hCD']  ← computed
         /   \    /    \
       [hA] [hB][hC']  [hD]
-       ↑Proof  ↑计算   ↑Proof
-              C 的余额
+       ↑Proof  ↑computed   ↑Proof
+              C's balance
 ```
 
-关键点：验证者只需要 Proof 中的兄弟节点哈希值和待验证数据本身，就能从叶子节点一路算到根节点。如果中间有任何数据被篡改，最终算出的根哈希一定与正确的 Root 不一致。这保证了被查询节点必须返回正确的数据——如果数据被篡改，最终计算的 Merkle Root 就会与已知的不匹配。
+Key point: The verifier only needs the sibling node hash values from the proof and the data to be verified itself, and can compute from the leaf node all the way to the root node. If any data has been tampered with along the way, the final computed root hash will certainly not match the correct Root. This ensures that the queried node must return correct data — if the data has been tampered with, the ultimately computed Merkle Root will not match the known one.
 
-验证的效率也很高，假设以太坊有 100 万个账户，Merkle Tree 的高度为 $\lceil\log_2(1{,}000{,}000)\rceil = 20$。验证任意一个账户的余额，只需要 **20 个哈希值**，而不用下载完整状态数据。
+The efficiency of verification is also very high. Suppose Ethereum has 1 million accounts; the height of the Merkle Tree is $\lceil\log_2(1{,}000{,}000)\rceil = 20$. Verifying any single account's balance requires only **20 hash values**, rather than downloading the complete state data.
 
 ## Trie
 
-Merkle Tree 解决了分布式验证问题，但它本身只是一种"验证结构"，不提供高效的键值查找能力。朴素 Merkle Tree 的叶子节点是顺序排列的，没有按键组织——要查找某个地址的数据，需要遍历所有叶子节点，效率为 $O(n)$。
+The Merkle Tree solves the distributed verification problem, but it is inherently only a "verification structure" and does not provide efficient key-value lookup capability. The leaf nodes of a plain Merkle Tree are arranged sequentially and are not organized by key — to find data for a specific address, you need to traverse all leaf nodes, which is $O(n)$.
 
-以太坊需要的是：给定一个地址，快速定位到对应的账户数据。也就是说，需要一种**按键（地址）组织的树形结构**，既能快速查找、插入和删除，又能高效存储稀疏的键值对。以太坊地址是 160 位（20 字节），理论上可以表示 $2^{160}$ 个不同地址，实际使用的地址只占极小一部分。
+What Ethereum needs is: given an address, quickly locate the corresponding account data. That is, a **tree structure organized by key (address)** that supports fast lookup, insertion, and deletion, while also efficiently storing sparse key-value pairs. Ethereum addresses are 160 bits (20 bytes), which can theoretically represent $2^{160}$ different addresses, but only a tiny fraction are actually used.
 
-Trie（字典树，也称前缀树）正是按键组织数据的常用数据结构。它将键的每个字符沿路径逐层展开，从根节点到值节点的路径就是键本身。
+The Trie (dictionary tree, also known as prefix tree) is a common data structure for organizing data by key. It expands each character of the key layer by layer along the path; the path from the root node to the value node is the key itself.
 
-### 用 Trie 存储以太坊数据
+### Storing Ethereum Data with a Trie
 
-假设以太坊中有 3 个账户，我们用 Trie 存储它们的余额。为了方便演示，地址只取前 5 个十六进制字符（原理与完整的 20 字节地址完全一样）：
+Suppose there are 3 accounts in Ethereum, and we use a Trie to store their balances. For ease of demonstration, only the first 5 hexadecimal characters of each address are used (the principle is exactly the same as with full 20-byte addresses):
 
-| 地址      | 值     |
+| Address | Value |
 | --------- | ------ |
 | `0xa3f7b` | 10 ETH |
 | `0xa3f9d` | 20 ETH |
 | `0xde12c` | 30 ETH |
 
-Trie 将地址的每个十六进制字符沿路径逐层展开，存储这三个地址的 Trie 结构如下：
+The Trie expands each hexadecimal character of the address layer by layer along the path. The Trie structure storing these three addresses is as follows:
 
 ```
                 root
@@ -143,21 +143,21 @@ Trie 将地址的每个十六进制字符沿路径逐层展开，存储这三个
            10  20   30
 ```
 
-三条路径分别是：`root → a → 3 → f → 7 → b → 10 ETH`，`root → a → 3 → f → 9 → d → 20 ETH`，`root → d → e → 1 → 2 → c → 30 ETH`。
+The three paths are: `root → a → 3 → f → 7 → b → 10 ETH`, `root → a → 3 → f → 9 → d → 20 ETH`, `root → d → e → 1 → 2 → c → 30 ETH`.
 
-查找某个账户的余额时，从根节点出发，逐字符匹配沿路径走到底部即可定位目标数据。对一个以太坊地址来说，路径长度为 40，即只需 40 步即可定位数据；而若使用 Merkle Tree，查找次数取决于数据总量，远不如固定的 40 步高效。
+When looking up a specific account's balance, start from the root node and match character by character along the path until you reach the bottom to locate the target data. For an Ethereum address, the path length is 40, meaning data can be located in just 40 steps; whereas with a Merkle Tree, the number of lookups depends on the total amount of data, which is far less efficient than a fixed 40 steps.
 
 ## Patricia Trie
 
-对以太坊这种应用场景，普通的 Trie 空间效率极低。从上面的树结构可以看到问题所在：路径 `root → a → 3`、`root → d → e → 1 → 2` 都是只有一个子节点的单分支链，每个中间节点只消耗一个字符，不携带任何有用信息。以太坊的 20 字节地址有 40 个十六进制字符，意味着一个地址对应的路径长度为 40。存储数百万个地址将产生大量冗余的单分支链。
+For a use case like Ethereum's, a plain Trie has extremely poor space efficiency. The problem is evident from the tree structure above: the paths `root → a → 3` and `root → d → e → 1 → 2` are single-branch chains with only one child node each, where each intermediate node consumes only one character and carries no useful information. A 20-byte Ethereum address has 40 hexadecimal characters, meaning the path length for a single address is 40. Storing millions of addresses would generate an enormous number of redundant single-branch chains.
 
-因此以太坊采用了改进后的 Trie，即 Patricia Trie（Practical Algorithm To Retrieve Information Coded In Alphanumeric）。它的核心思想：**将连续的单分支链合并为一个节点**，即前缀压缩。具体做法是：
+Therefore, Ethereum adopted an improved Trie called the Patricia Trie (Practical Algorithm To Retrieve Information Coded In Alphanumeric). Its core idea: **merge consecutive single-branch chains into a single node**, i.e., prefix compression. The specific approach is:
 
-1. 遍历 Trie，找到所有只有一个子节点的连续路径
-2. 将这条路径上的所有字符合并为一个"共享前缀"
-3. 用一个扩展节点存储这个前缀，直接指向路径终点
+1. Traverse the Trie and find all continuous paths with only one child node
+2. Merge all characters along such a path into a "shared prefix"
+3. Use an extension node to store this prefix, pointing directly to the end of the path
 
-对上面的例子进行前缀压缩：
+Applying prefix compression to the example above:
 
 ```
                 root [a,d; nil] <- Branch
@@ -169,230 +169,230 @@ Extension -> [3,f; next] [e,1,2,c; 30] <- Leaf
           [b; 10]   [d; 20] <- Leaf
 ```
 
-Patricia Trie 通过三种节点类型的组合实现前缀压缩：
+The Patricia Trie implements prefix compression through a combination of three node types:
 
-- **分支节点（Branch）**：包含 16 个子节点槽位（对应十六进制字符 0-f）和 1 个值槽位，用于路径分叉。进入某个槽位即消耗路径中的一个字符
-- **扩展节点（Extension）** `[prefix, child]`：存储连续的共享前缀，`child` 是子节点的引用
-- **叶子节点（Leaf）** `[suffix, value]`：存储路径剩余部分和终端数据
+- **Branch node**: Contains 16 child node slots (corresponding to hexadecimal characters 0-f) and 1 value slot, used for path branching. Entering a particular slot consumes one character from the path.
+- **Extension node** `[prefix, child]`: Stores a consecutive shared prefix; `child` is a reference to the child node.
+- **Leaf node** `[suffix, value]`: Stores the remaining portion of the path and the terminal data.
 
-上图中，root 分支的 `a` 号位消耗了键的首个字符 `a`，剩余部分交给子节点处理。
+In the figure above, the `a` slot of the root branch consumes the first character `a` of the key, and the remaining portion is handed off to the child node for processing.
 
-- `a3f7b` 和 `a3f9d` 的首个字符都是 `a`，在 root 分支的 `a` 号位汇聚，剩余部分共享前缀 `3f`，由扩展节点存储
-- `de12c` 的首个字符是 `d`，在 root 分支的 `d` 号位独占，剩余部分 `e12c` 不再有其他键共享前缀，直接用叶子节点存储
+- The first characters of `a3f7b` and `a3f9d` are both `a`, so they converge at the `a` slot of the root branch. The remaining portion shares the prefix `3f`, which is stored by the extension node.
+- The first character of `de12c` is `d`, occupying the `d` slot of the root branch alone. The remaining portion `e12c` has no other key sharing a prefix, so it is stored directly in a leaf node.
 
-**压缩效果**：节点数从 13 减少到 6（root 分支 + 扩展节点 + 内部分支 + 3 个叶子节点），树深从 6 层减少到 4 层。
+**Compression effect**: The number of nodes is reduced from 13 to 6 (root branch + extension node + internal branch + 3 leaf nodes), and the tree depth is reduced from 6 levels to 4 levels.
 
-Leaf 节点有一个 value 槽位用于存储数据，Branch 节点也设计了一个 value 槽位（上例中所有 Branch 节点的 value 槽位均为空）。Branch 节点需要 value 槽位的原因是：一个 key 可能是另一个 key 的前缀，当路径在前缀末端发生分叉时，较短的那个 key 已经结束，需要在此处存储关联的数据。对以太坊地址而言，这种情况不会出现（地址长度固定为 40 个 nibble），但以太坊中还有其他数据需要存储，这些数据的 key 长度可能不一，就可能出现一个 key 是另一个 key 前缀的情况。
+A Leaf node has a value slot for storing data. A Branch node is also designed with a value slot (in the example above, all Branch nodes have empty value slots). The reason Branch nodes need a value slot is that one key may be a prefix of another key. When the path branches at the end of the prefix, the shorter key has already ended and needs to store its associated data at that point. For Ethereum addresses, this situation cannot occur (address length is fixed at 40 nibbles), but Ethereum also stores other types of data whose keys may vary in length, making it possible for one key to be a prefix of another.
 
-Branch 节点实际有 16 个子节点槽位，但由于地址的稀疏性，大部分槽位都是空的。上例中，根 Branch 节点只有 `a` 和 `d` 两个位置有子节点，其余 14 个位置都是空节点，空节点没有在上例的图中画出来。
+A Branch node actually has 16 child node slots, but due to the sparsity of addresses, most slots are empty. In the example above, the root Branch node only has child nodes at the `a` and `d` positions; the remaining 14 positions are all empty nodes, which are not shown in the figure.
 
-### Nibble 编码
+### Nibble Encoding
 
-上面的例子中，路径的每一步对应地址中的一个十六进制字符（0-f）。以太坊地址是 20 字节的十六进制字符表示，每个十六进制字符恰好占用 4 位二进制，即半个字节，称为一个 **nibble**。因此一个 20 字节的地址包含 40 个 nibble。
+In the example above, each step along the path corresponds to one hexadecimal character (0-f) in the address. An Ethereum address is a 20-byte hexadecimal representation, where each hexadecimal character occupies exactly 4 bits, i.e., half a byte, which is called a **nibble**. Therefore, a 20-byte address contains 40 nibbles.
 
-Nibble 编码将地址拆分为 nibble 序列作为 Trie 的路径单位。由于 nibble 只有 16 种取值（0-f），分支节点只需要 16 个子节点槽位：
+Nibble encoding splits an address into a nibble sequence that serves as the path unit for the Trie. Since a nibble has only 16 possible values (0-f), a branch node needs only 16 child node slots:
 
 ```
-[Nibble 编码的分支节点]
+[Nibble-encoded branch node]
 ┌───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───────┐
 │ 0 │ 1 │ 2 │ 3 │ 4 │ 5 │ 6 │ 7 │ 8 │ 9 │ a │ b │ c │ d │ e │ f │ value │
 └───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───────┘
-  16 个槽位，每个对应一个 nibble 值
+  16 slots, each corresponding to a nibble value
 ```
 
-以太坊的 20 字节地址经 Nibble 编码后变为 40 个 nibble。
+After nibble encoding, a 20-byte Ethereum address becomes 40 nibbles.
 
-#### 终止标记
+#### Termination Marker
 
-叶子节点的 nibble 数组末尾会添加一个终止符 `0x10`（十进制 16），用于标识路径在此结束。选择 `0x10` 的原因是 nibble 的取值范围是 `0x0`-`0xF`（0-15），`0x10` 是第一个超出该范围的值，因此不会与路径中的任何 nibble 冲突。扩展节点的 nibble 数组不加终止符——因为扩展节点的作用是继续路径，它永远不会是路径的终点。
+A termination marker `0x10` (decimal 16) is appended to the end of a leaf node's nibble array to indicate that the path ends here. The reason for choosing `0x10` is that the nibble value range is `0x0`-`0xF` (0-15), and `0x10` is the first value outside this range, so it will never conflict with any nibble in the path. An extension node's nibble array does not have a termination marker — because the purpose of an extension node is to continue the path; it is never the endpoint of a path.
 
 ```
-叶子节点的 nibble 数组: [n1, n2, ..., nk, 0x10]
+Leaf node's nibble array: [n1, n2, ..., nk, 0x10]
                                           ↑
-                                        终止符
-表示：路径到这里结束，后面跟着的是实际的值
+                                      termination marker
+Indicates: the path ends here, followed by the actual value
 
-扩展节点的 nibble 数组: [n1, n2, ..., nk]
-表示：路径还没有结束，后面跟着的是另一个节点的引用
+Extension node's nibble array: [n1, n2, ..., nk]
+Indicates: the path has not ended, followed by a reference to another node
 ```
 
-如果没有终止符，叶子节点 `[0xa, 0x3, 0xf]` 和扩展节点 `[0xa, 0x3, 0xf]` 看起来完全一样，无法区分。加上终止符后，叶子节点变为 `[0xa, 0x3, 0xf, 0x10]`，扩展节点保持 `[0xa, 0x3, 0xf]`，一眼可辨。
+Without the termination marker, a leaf node `[0xa, 0x3, 0xf]` and an extension node `[0xa, 0x3, 0xf]` would look exactly the same and be indistinguishable. With the termination marker added, the leaf node becomes `[0xa, 0x3, 0xf, 0x10]`, while the extension node remains `[0xa, 0x3, 0xf]` — immediately distinguishable at a glance.
 
-注意终止符的主要作用是区分节点类型，不要和 nibble 字符混淆。`0x10` 不是 nibble 字符 `0x1` + `0x0` 的组合。在有上下文可区分节点类型的情况下，终止符是没有意义的。例如 nibble 数组被序列化存储时，HP 编码（下面将详细介绍）会记录类型信息，终止符会被移除。
+Note that the primary purpose of the termination marker is to distinguish node types; do not confuse it with nibble characters. `0x10` is not a combination of nibble characters `0x1` + `0x0`. When the context already distinguishes node types, the termination marker is unnecessary. For example, when the nibble array is serialized for storage, HP encoding (described in detail below) records the type information, and the termination marker is removed.
 
-终止符提供了区分叶子节点和扩展节点的一种方式，但仅靠终止标记还不够——还需要 HP 编码。
+The termination marker provides one way to distinguish leaf nodes from extension nodes, but the termination marker alone is not enough — HP encoding is also needed.
 
-### HP（Hex-Prefix）编码
+### HP (Hex-Prefix) Encoding
 
-Nibble 编码的数组存在两个歧义，这两个歧义都发生在 nibble 数组**打包成字节数组**的过程中——我们需要把 nibble 数组序列化为字节才能存储到磁盘或通过网络传输。
+Nibble-encoded arrays have two sources of ambiguity, both of which occur during the process of **packing the nibble array into a byte array** — we need to serialize the nibble array into bytes in order to store it on disk or transmit it over the network.
 
-#### 歧义 1：长度奇偶歧义
+#### Ambiguity 1: Length Parity Ambiguity
 
-nibble 数组打包成字节时，每两个 nibble 合并为一个字节。如果 nibble 数组长度是奇数，需要在前面补一个 `0x0`。这导致不同长度的 nibble 数组可能打包出相同的字节数组：
+When packing a nibble array into bytes, every two nibbles are merged into one byte. If the nibble array has odd length, a `0x0` needs to be prepended as padding. This can cause nibble arrays of different lengths to produce the same byte array:
 
 ```
-Nibble 数组 A: [0xa]         （长度 1，奇数）
-          ↓ 补零
+Nibble array A: [0xa]         (length 1, odd)
+          ↓ prepend zero
           [0x0, 0xa]
-          ↓ 打包
-          字节: 0x0a
+          ↓ pack
+          bytes: 0x0a
 
-Nibble 数组 B: [0x0, 0xa]    （长度 2，偶数）
-          ↓ 打包
-          字节: 0x0a
+Nibble array B: [0x0, 0xa]    (length 2, even)
+          ↓ pack
+          bytes: 0x0a
 
-解码时拿到 0x0a，无法知道原来是一个 nibble 还是两个 nibble！
+When decoding 0x0a, there is no way to know whether it was originally one nibble or two nibbles!
 ```
 
-#### 歧义 2：节点类型歧义
+#### Ambiguity 2: Node Type Ambiguity
 
-叶子节点的终止符 `0x10` 不是有效的 nibble，无法打包。打包前必须先移除终止符，但这导致叶子节点和扩展节点的 nibble 数组变得一模一样：
+The termination marker `0x10` in a leaf node is not a valid nibble and cannot be packed. The termination marker must be removed before packing, but this causes the nibble arrays of leaf nodes and extension nodes to become identical:
 
 ```
-叶子节点原始数组: [0xa, 0x3, 0xf, 0x10]
-          ↓ 移除终止符
-          [0xa, 0x3, 0xf]（长度 3，奇数）
-          ↓ 补零
+Leaf node original array: [0xa, 0x3, 0xf, 0x10]
+          ↓ remove termination marker
+          [0xa, 0x3, 0xf] (length 3, odd)
+          ↓ prepend zero
           [0x0, 0xa, 0x3, 0xf]
-          ↓ 打包
-          字节: 0x0a 0x3f
+          ↓ pack
+          bytes: 0x0a 0x3f
 
-扩展节点原始数组: [0xa, 0x3, 0xf]（长度 3，奇数）
-          ↓ 补零
+Extension node original array: [0xa, 0x3, 0xf] (length 3, odd)
+          ↓ prepend zero
           [0x0, 0xa, 0x3, 0xf]
-          ↓ 打包
-          字节: 0x0a 0x3f
+          ↓ pack
+          bytes: 0x0a 0x3f
 
-解码时拿到 0x0a 0x3f，无法知道是叶子节点还是扩展节点！
+When decoding 0x0a 0x3f, there is no way to know whether it is a leaf node or an extension node!
 ```
 
-#### HP 编码的解决方案
+#### HP Encoding Solution
 
-HP（Hex-Prefix）编码的核心思想：**在编码结果的第一个字节中，用高 4 位作为标志 nibble，同时记录节点类型和原始长度的奇偶性**。标志 nibble 的 4 位二进制含义如下：
+The core idea of HP (Hex-Prefix) encoding: **use the high 4 bits of the first byte of the encoded result as a flag nibble, simultaneously recording both the node type and the parity of the original length**. The meaning of the 4 binary bits in the flag nibble is as follows:
 
 ```
-标志 nibble: b3 b2 b1 b0
+Flag nibble: b3 b2 b1 b0
              │  │  │  │
-             │  │  │  └─ 长度奇偶位: 0 = 偶数，1 = 奇数
-             │  │  └──── 节点类型位: 0 = 扩展节点，1 = 叶子节点
-             │  └─────── 保留位: 始终为 0
-             └────────── 保留位: 始终为 0
+             │  │  │  └─ Length parity bit: 0 = even, 1 = odd
+             │  │  └──── Node type bit: 0 = extension node, 1 = leaf node
+             │  └─────── Reserved bit: always 0
+             └────────── Reserved bit: always 0
 ```
 
-四种取值：
+Four possible values:
 
-| 标志值 | 二进制 | 节点类型 | nibble 数组长度 |
+| Flag value | Binary | Node type | Nibble array length |
 | ------ | ------ | -------- | --------------- |
-| 0x0    | 0000   | 扩展节点 | 偶数            |
-| 0x1    | 0001   | 扩展节点 | 奇数            |
-| 0x2    | 0010   | 叶子节点 | 偶数            |
-| 0x3    | 0011   | 叶子节点 | 奇数            |
+| 0x0 | 0000 | Extension node | Even |
+| 0x1 | 0001 | Extension node | Odd |
+| 0x2 | 0010 | Leaf node | Even |
+| 0x3 | 0011 | Leaf node | Odd |
 
-用之前的歧义例子验证 HP 编码：
-
-```
-原来两个冲突的情况，加上标志后不再冲突：
-
-长度奇偶歧义解决：
-  [0xa]（奇数扩展）→ 标志 0x1 → [0x1, 0xa]         → 打包: 0x1a
-  [0x0, 0xa]（偶数扩展）→ 标志 0x0 → [0x0, 0x0, 0xa] → 补零 → 打包: 0x00 0x0a
-
-节点类型歧义解决：
-  叶子 [0xa, 0x3, 0xf] → 标志 0x3 → [0x3, 0xa, 0x3, 0xf] → 打包: 0x3a 0x3f
-  扩展 [0xa, 0x3, 0xf] → 标志 0x1 → [0x1, 0xa, 0x3, 0xf] → 打包: 0x1a 0x3f
-```
-
-#### 编码步骤
-
-1. 若是叶子节点，去掉 nibble 数组末尾的终止符 `0x10`
-2. 根据节点类型和 nibble 数组长度，确定标志值
-3. 构造第一个字节：高 4 位放标志 nibble；若 nibble 数组长度为奇数，低 4 位放第一个数据 nibble（并从数组中去掉）；若为偶数，低 4 位填 `0x0`
-4. 将剩余 nibble 两两合并为一个字节（高 4 位在前，低 4 位在后）
-
-用一个完整的例子展示编码全过程：
+Let's verify HP encoding using the previous ambiguity examples:
 
 ```
-原始叶子节点，nibble 数组: [0xa, 0x3, 0xf, 0x7, 0xb, 0x10]
+The two previously conflicting cases no longer conflict after adding the flag:
+
+Length parity ambiguity resolved:
+  [0xa] (odd extension) → flag 0x1 → [0x1, 0xa]         → packed: 0x1a
+  [0x0, 0xa] (even extension) → flag 0x0 → [0x0, 0x0, 0xa] → prepend zero → packed: 0x00 0x0a
+
+Node type ambiguity resolved:
+  Leaf [0xa, 0x3, 0xf] → flag 0x3 → [0x3, 0xa, 0x3, 0xf] → packed: 0x3a 0x3f
+  Extension [0xa, 0x3, 0xf] → flag 0x1 → [0x1, 0xa, 0x3, 0xf] → packed: 0x1a 0x3f
+```
+
+#### Encoding Steps
+
+1. If it is a leaf node, remove the termination marker `0x10` from the end of the nibble array
+2. Determine the flag value based on node type and nibble array length
+3. Construct the first byte: place the flag nibble in the high 4 bits; if the nibble array length is odd, place the first data nibble in the low 4 bits (and remove it from the array); if even, fill the low 4 bits with `0x0`
+4. Merge the remaining nibbles pairwise into bytes (high 4 bits first, low 4 bits second)
+
+A complete example demonstrating the full encoding process:
+
+```
+Original leaf node, nibble array: [0xa, 0x3, 0xf, 0x7, 0xb, 0x10]
                                                      ↑
-                                                   终止符
+                                                   termination marker
 
-步骤 1: 去掉终止符
-        [0xa, 0x3, 0xf, 0x7, 0xb]（长度 5，奇数）
+Step 1: Remove termination marker
+        [0xa, 0x3, 0xf, 0x7, 0xb] (length 5, odd)
 
-步骤 2: 确定标志值
-        叶子节点 + 奇数长度 → 标志 = 0x3
+Step 2: Determine flag value
+        Leaf node + odd length → flag = 0x3
 
-步骤 3: 构造第一个字节
-        高 4 位: 标志 0x3；低 4 位: 第一个 nibble 0xa（奇数长度）→ 0x3a
-        剩余 nibble: [0x3, 0xf, 0x7, 0xb]
+Step 3: Construct first byte
+        High 4 bits: flag 0x3; Low 4 bits: first nibble 0xa (odd length) → 0x3a
+        Remaining nibbles: [0x3, 0xf, 0x7, 0xb]
 
-步骤 4: 剩余 nibble 打包
+Step 4: Pack remaining nibbles
         [0x3a, 0x3f, 0x7b]
 ```
 
 ```
-原始扩展节点，nibble 数组: [0x3, 0xf]（长度 2，偶数）
+Original extension node, nibble array: [0x3, 0xf] (length 2, even)
 
-步骤 1: 不需要去掉终止符（扩展节点没有终止符）
+Step 1: No need to remove termination marker (extension nodes don't have one)
 
-步骤 2: 确定标志值
-        扩展节点 + 偶数长度 → 标志 = 0x0
+Step 2: Determine flag value
+        Extension node + even length → flag = 0x0
 
-步骤 3: 构造第一个字节
-        高 4 位: 标志 0x0；低 4 位: 0x0（偶数长度，填零）→ 0x00
-        剩余 nibble: [0x3, 0xf]
+Step 3: Construct first byte
+        High 4 bits: flag 0x0; Low 4 bits: 0x0 (even length, fill with zero) → 0x00
+        Remaining nibbles: [0x3, 0xf]
 
-步骤 4: 剩余 nibble 打包
+Step 4: Pack remaining nibbles
         [0x00, 0x3f]
 ```
 
-根据上面的过程可以看出，无论 nibble 数组长度是奇数还是偶数，节点类型是什么，HP 编码后第一个字节的**高 4 位**一定是标志 nibble，解码时提取第一个字节的高 4 位就可解出长度和类型信息。
+From the process above, it can be seen that regardless of whether the nibble array length is odd or even, and regardless of the node type, the **high 4 bits** of the first byte after HP encoding are always the flag nibble. During decoding, extracting the high 4 bits of the first byte reveals the length and type information.
 
-#### 解码步骤
+#### Decoding Steps
 
-解码是编码的逆过程：
+Decoding is the reverse of encoding:
 
-1. 将字节数组拆分为 nibble 数组
-2. 提取第一个 nibble 作为标志，判断节点类型和原始长度的奇偶性
-3. 偶数长度：去掉前两个 nibble（标志 + 补零）；奇数长度：去掉第一个 nibble（标志）
-4. 若是叶子节点，在末尾添加终止符 `0x10`
+1. Split the byte array into a nibble array
+2. Extract the first nibble as the flag to determine node type and the parity of the original length
+3. Even length: remove the first two nibbles (flag + padding zero); Odd length: remove the first nibble (flag)
+4. If it is a leaf node, append the termination marker `0x10` at the end
 
-以 `0x3a 0x3f 0x7b` 为例：
+Using `0x3a 0x3f 0x7b` as an example:
 
 ```
-步骤 1: 拆成 nibble 数组
+Step 1: Split into nibble array
         [0x3, 0xa, 0x3, 0xf, 0x7, 0xb]
 
-步骤 2: 提取标志
-        0x3 → 二进制 0011 → 叶子节点，原始长度奇数
+Step 2: Extract flag
+        0x3 → binary 0011 → leaf node, original length odd
 
-步骤 3: 去掉标志（奇数长度只去掉 1 个 nibble）
+Step 3: Remove flag (odd length removes only 1 nibble)
         [0xa, 0x3, 0xf, 0x7, 0xb]
 
-步骤 4: 因为是叶子节点，添加终止符
+Step 4: Because it is a leaf node, add termination marker
         [0xa, 0x3, 0xf, 0x7, 0xb, 0x10]
 ```
 
-### 路径分裂
+### Path Splitting
 
-当插入一个新的键值对时，如果新键与现有节点的路径共享部分前缀但最终分叉，就需要进行路径分裂。分裂过程会创建新的 Branch 节点来分叉路径。
+When inserting a new key-value pair, if the new key shares a partial prefix with an existing node's path but ultimately diverges, path splitting is required. The splitting process creates a new Branch node at the divergence point.
 
-**示例**：假设已有 Trie 包含 `0xa3f7b → A`，现在插入 `0xa3f9d → B`。
+**Example**: Suppose the Trie already contains `0xa3f7b → A`, and we now insert `0xa3f9d → B`.
 
-**步骤 1：查找共同前缀**
+**Step 1: Find the common prefix**
 
-`0xa3f7b` 和 `0xa3f9d` 共享前缀 `[0xa, 0x3, 0xf]`，之后分叉。
+`0xa3f7b` and `0xa3f9d` share the prefix `[0xa, 0x3, 0xf]`, then diverge.
 
-**步骤 2：创建 Branch 节点**
+**Step 2: Create a Branch node**
 
-将原 Leaf 节点分裂为 Extension + Branch + 两个 Leaf：
+Split the original Leaf node into Extension + Branch + two Leaf nodes:
 
 ```
-原结构（单个 Leaf 节点）：
+Original structure (single Leaf node):
 
 [a,3,f,7,b; A] <- Leaf
 
-    ↓ 插入 0xa3f9d → B，路径在 [a,3,f] 后分裂
+    ↓ Insert 0xa3f9d → B, path splits after [a,3,f]
 
 Extension -> [a,3,f; next]
                        |
@@ -401,163 +401,163 @@ Extension -> [a,3,f; next]
                 [b; A]  [d; B] <- Leaf
 ```
 
-路径分裂的核心思想：当两条路径在某个点分叉时，将分叉点提升为 Branch 节点，两条路径分别成为 Branch 的子节点。
+The core idea of path splitting: when two paths diverge at a certain point, promote the divergence point to a Branch node, with the two paths becoming the Branch's child nodes respectively.
 
-### 路径合并
+### Path Merging
 
-当删除一个键值对时，如果删除后某个 Branch 节点只剩下一个子节点且自身没有值，就需要进行路径合并。合并过程会将 Branch 节点与其唯一子节点合并。
+When deleting a key-value pair, if after deletion a Branch node has only one remaining child node and no value of its own, path merging is required. The merging process combines the Branch node with its sole child node.
 
-**示例**：假设已有 Trie 包含 `0xa3f7b → A` 和 `0xa3f9d → B`，现在删除 `0xa3f9d`。
+**Example**: Suppose the Trie already contains `0xa3f7b → A` and `0xa3f9d → B`, and we now delete `0xa3f9d`.
 
-**步骤 1：删除节点**
+**Step 1: Delete the node**
 
-从 Branch 节点的 `0x9` 位置移除 Leaf 节点。
+Remove the Leaf node from position `0x9` of the Branch node.
 
-**步骤 2：检查合并条件**
+**Step 2: Check merge conditions**
 
-删除后，Branch 节点只剩下 `0x7` 位置一个子节点，且自身没有值（`v = ∅`）。满足合并条件。
+After deletion, the Branch node has only one child node at position `0x7` and no value of its own (`v = ∅`). The merge conditions are satisfied.
 
-**步骤 3：执行合并**
+**Step 3: Execute the merge**
 
-将 Extension + Branch + Leaf 合并为单个 Leaf：
+Merge Extension + Branch + Leaf into a single Leaf:
 
 ```
-原结构（删除 0xa3f9d 后，Branch 只剩一个子节点，自身无值）：
+Original structure (after deleting 0xa3f9d, Branch has only one child node and no value):
 
 Extension -> [a,3,f; next]
                   |
-                [7; nil] <- Branch（只剩一个子节点，自身无值）
+                [7; nil] <- Branch (only one child node, no value)
                 /
             [b; A] <- Leaf
 
-    ↓ Branch 只有一个子节点且自身无值，合并为 Leaf
+    ↓ Branch has only one child node and no value, merge into Leaf
 
 [a,3,f,7,b; A] <- Leaf
 ```
 
-**合并条件**：Branch 节点可以与子节点合并，当且仅当：
+**Merge conditions**: A Branch node can be merged with its child node if and only if:
 
-1. Branch 节点只有一个非空子节点
-2. Branch 节点自身的值为空
+1. The Branch node has only one non-empty child node
+2. The Branch node's own value is empty
 
-如果 Branch 节点有值，即使只有一个子节点也不能合并，因为合并会丢失节点自身的值。以下是一个具体示例：
+If a Branch node has a value, it cannot be merged even if it has only one child node, because merging would lose the node's own value. Here is a concrete example:
 
 ```
-Branch 自身有值 D，只有一个子节点 [0x7]：
+Branch has its own value D and only one child node [0x7]:
 
 Extension -> [a,3,f; next]
                   |
-                [7; D] <- Branch（有值，不能合并）
+                [7; D] <- Branch (has value, cannot merge)
                 /
             [b; A] <- Leaf
 
-    ✗ 不能合并为 [a,3,f,7,b; A]（<- Leaf）
-      因为这样会丢失 Branch 自身存储的值 D
+    ✗ Cannot merge into [a,3,f,7,b; A] (<- Leaf)
+      Because doing so would lose value D stored in the Branch itself
 ```
 
-### 基本操作
+### Basic Operations
 
-#### Get 操作
+#### Get Operation
 
-Get 操作根据键查找对应的值。查找过程是一个递归遍历，从根节点开始，逐步消耗键的 nibble，直到找到目标值或确认键不存在。
+The Get operation looks up the corresponding value for a given key. The lookup process is a recursive traversal, starting from the root node and progressively consuming nibbles of the key until either the target value is found or the key is confirmed to not exist.
 
 ```
-// get: 在以 node 为根的子树中查找 key 对应的值
-// 参数:
-//   node - 当前节点
-//   key  - 完整的 nibble 数组
-//   pos  - 当前已消耗的 nibble 数量（即 key 中下一个待匹配的位置）
-// 返回值: 目标值（存在时）或 nil（不存在时）
+// get: look up the value corresponding to key in the subtree rooted at node
+// Parameters:
+//   node - current node
+//   key  - complete nibble array
+//   pos  - number of nibbles already consumed (i.e., the next position in key to match)
+// Return value: target value (if exists) or nil (if not)
 function get(node, key, pos):
     if node is nil:
-        return nil  // 空节点，键不存在
+        return nil  // empty node, key does not exist
 
     switch node.type:
         case Branch:
             if pos == len(key):
-                return node.value  // key 所有 nibble 已消耗完毕，返回 Branch 自身的值
-            nibble = key[pos]  // 取当前待匹配的 nibble
-            return get(node.children[nibble], key, pos + 1)  // 进入对应槽位，消耗 1 个 nibble
+                return node.value  // all nibbles of key consumed, return Branch's own value
+            nibble = key[pos]  // take the current nibble to match
+            return get(node.children[nibble], key, pos + 1)  // enter corresponding slot, consume 1 nibble
 
         case Extension:
             prefix = node.encodedPath
             if !matchPrefix(key, pos, prefix):
-                return nil  // key 在 pos 位置开始的部分与扩展前缀不匹配，键不存在
-            return get(node.next, key, pos + len(prefix))  // 前缀匹配，跳过整个前缀长度，递归进入子节点
+                return nil  // the portion of key starting at pos doesn't match the extension prefix, key does not exist
+            return get(node.next, key, pos + len(prefix))  // prefix matches, skip entire prefix length, recurse into child node
 
         case Leaf:
             suffix = node.encodedPath
             if matchSuffix(key, pos, suffix):
-                return node.value  // 剩余部分完全匹配，返回 Leaf 存储的值
-            return nil  // 剩余部分不匹配，键不存在
+                return node.value  // remaining portion matches completely, return Leaf's stored value
+            return nil  // remaining portion doesn't match, key does not exist
 ```
 
-`pos` 参数追踪当前已消耗的 nibble 数量：
+The `pos` parameter tracks the number of nibbles already consumed:
 
-- Branch 节点：消耗 1 个 nibble，`pos + 1`
-- Extension 节点：消耗前缀长度的 nibble，`pos + len(prefix)`
-- Leaf 节点：消耗剩余所有 nibble，匹配完成
+- Branch node: consumes 1 nibble, `pos + 1`
+- Extension node: consumes prefix-length nibbles, `pos + len(prefix)`
+- Leaf node: consumes all remaining nibbles, matching is complete
 
-**示例**：查找键 `0xa3f9d`（nibble: `[0xa, 0x3, 0xf, 0x9, 0xd]`）
+**Example**: Look up key `0xa3f9d` (nibbles: `[0xa, 0x3, 0xf, 0x9, 0xd]`)
 
 ```
-步骤 1: 从根 Branch 开始，pos = 0
+Step 1: Start from root Branch, pos = 0
         nibble = key[0] = 0xa
-        递归查找 children[0xa] → Extension
+        recursive lookup children[0xa] → Extension
 
-步骤 2: 在 Extension 节点，pos = 1
+Step 2: At Extension node, pos = 1
         prefix = [0x3, 0xf]
-        匹配 key[1:3] = [0x3, 0xf] ✓
-        递归查找 next → Branch，pos = 3
+        match key[1:3] = [0x3, 0xf] ✓
+        recursive lookup next → Branch, pos = 3
 
-步骤 3: 在 Branch 节点，pos = 3
+Step 3: At Branch node, pos = 3
         nibble = key[3] = 0x9
-        递归查找 children[0x9] → Leaf
+        recursive lookup children[0x9] → Leaf
 
-步骤 4: 在 Leaf 节点，pos = 4
+Step 4: At Leaf node, pos = 4
         suffix = [0xd]
-        匹配 key[4:5] = [0xd] ✓
-        返回值 B
+        match key[4:5] = [0xd] ✓
+        return value B
 ```
 
-#### Update 操作
+#### Update Operation
 
-Update 操作插入或更新一个键值对。插入过程可能触发路径分裂。
+The Update operation inserts or updates a key-value pair. The insertion process may trigger path splitting.
 
 ```
-// insert: 在以 node 为根的子树中插入或更新 key → value
-// 参数:
-//   node  - 当前节点
-//   key   - 待插入的 nibble 数组（当前位置到末尾的剩余部分）
-//   value - 待关联的值
-// 返回值: 插入/更新后的子树根节点
+// insert: insert or update key → value in the subtree rooted at node
+// Parameters:
+//   node  - current node
+//   key   - nibble array to insert (remaining portion from current position to end)
+//   value - value to associate
+// Return value: root node of the subtree after insertion/update
 function insert(node, key, value):
     if node is nil:
-        return Leaf(key, value)  // 空位置，直接创建 Leaf
+        return Leaf(key, value)  // empty position, create Leaf directly
 
     switch node.type:
         case Leaf:
             if key == node.encodedPath:
-                return Leaf(key, value)  // 路径完全匹配，用新值替换
-            // 路径分叉：找到共同前缀长度，创建 Branch 在分叉点分岔
+                return Leaf(key, value)  // path matches completely, replace with new value
+            // Path divergence: find common prefix length, create Branch to split at divergence point
             commonLen = prefixLen(key, node.encodedPath)
             branch = new Branch()
 
-            // 将原 Leaf 的分叉 nibble 之后的剩余路径插入 Branch
+            // Insert the remaining path after the divergence nibble of the original Leaf into the Branch
             oldSuffix = node.encodedPath[commonLen+1:]
             if len(oldSuffix) == 0:
-                branch.value = node.value  // 原路径在分叉点结束，值存入 Branch 的 value 槽位
+                branch.value = node.value  // original path ends at divergence point, value goes into Branch's value slot
             else:
-                branch.children[oldSuffix[0]] = Leaf(oldSuffix[1:], node.value)  // 消耗分叉 nibble，剩余作为 Leaf
+                branch.children[oldSuffix[0]] = Leaf(oldSuffix[1:], node.value)  // consume divergence nibble, rest becomes Leaf
 
-            // 将新 key 的分叉 nibble 之后的剩余路径插入 Branch
+            // Insert the remaining path after the divergence nibble of the new key into the Branch
             newSuffix = key[commonLen+1:]
             if len(newSuffix) == 0:
-                branch.value = value  // 新路径在分叉点结束，值存入 Branch 的 value 槽位
+                branch.value = value  // new path ends at divergence point, value goes into Branch's value slot
             else:
-                branch.children[newSuffix[0]] = Leaf(newSuffix[1:], value)  // 消耗分叉 nibble，剩余作为 Leaf
+                branch.children[newSuffix[0]] = Leaf(newSuffix[1:], value)  // consume divergence nibble, rest becomes Leaf
 
-            // 如果有共同前缀，用 Extension 包装 Branch
+            // If there is a common prefix, wrap Branch with Extension
             if commonLen > 0:
                 return Extension(key[:commonLen], branch)
             return branch
@@ -567,57 +567,57 @@ function insert(node, key, value):
             commonLen = prefixLen(key, extKey)
 
             if commonLen == len(extKey):
-                // key 完全匹配扩展前缀，递归插入子节点
+                // key fully matches extension prefix, recursively insert into child node
                 newChild = insert(node.next, key[commonLen:], value)
                 return Extension(extKey, newChild)
             else:
-                // key 仅部分匹配扩展前缀，需要分裂 Extension
+                // key only partially matches extension prefix, need to split Extension
                 branch = new Branch()
 
-                // 保留原 Extension 的分叉 nibble 之后的路径
+                // Preserve the path after the divergence nibble of the original Extension
                 oldSuffix = extKey[commonLen+1:]
                 if len(oldSuffix) == 0:
-                    branch.children[extKey[commonLen]] = node.next  // 原路径在分叉点直接连接子节点
+                    branch.children[extKey[commonLen]] = node.next  // original path connects child node directly at divergence point
                 else:
-                    branch.children[extKey[commonLen]] = Extension(oldSuffix, node.next)  // 剩余部分仍为 Extension
+                    branch.children[extKey[commonLen]] = Extension(oldSuffix, node.next)  // remaining portion is still an Extension
 
-                // 插入新 key 的分叉 nibble 之后的路径
+                // Insert the path after the divergence nibble of the new key
                 newSuffix = key[commonLen+1:]
                 if len(newSuffix) == 0:
-                    branch.value = value  // 新路径在分叉点结束
+                    branch.value = value  // new path ends at divergence point
                 else:
                     branch.children[newSuffix[0]] = Leaf(newSuffix[1:], value)
 
-                // 如果有共同前缀，用 Extension 包装 Branch
+                // If there is a common prefix, wrap Branch with Extension
                 if commonLen > 0:
                     return Extension(key[:commonLen], branch)
                 return branch
 
         case Branch:
             if len(key) == 0:
-                node.value = value  // key 所有 nibble 已消耗完毕，更新 Branch 自身的值
+                node.value = value  // all nibbles of key consumed, update Branch's own value
                 return node
-            nibble = key[0]  // 取当前待匹配的 nibble
-            node.children[nibble] = insert(node.children[nibble], key[1:], value)  // 递归插入，消耗 1 个 nibble
+            nibble = key[0]  // take the current nibble to match
+            node.children[nibble] = insert(node.children[nibble], key[1:], value)  // recursive insert, consume 1 nibble
             return node
 ```
 
-**空节点插入**：
+**Empty node insertion**:
 
 ```
-原结构：nil
-插入 0xa3f7b → A 后：
+Original structure: nil
+After inserting 0xa3f7b → A:
 [a,3,f,7,b; A] <- Leaf
 ```
 
-**路径分裂示例**：
+**Path splitting example**:
 
 ```
-原结构（单个 Leaf 节点）：
+Original structure (single Leaf node):
 
 [a,3,f,7,b; A] <- Leaf
 
-    ↓ 插入 0xa3f9d → B，路径在 [a,3,f] 后分裂
+    ↓ Insert 0xa3f9d → B, path splits after [a,3,f]
 
 Extension -> [a,3,f, next]
                        |
@@ -626,85 +626,85 @@ Extension -> [a,3,f, next]
                 [b; A]  [d; B] <- Leaf
 ```
 
-#### Delete 操作
+#### Delete Operation
 
-Delete 操作删除一个键值对。删除过程可能触发路径合并。
+The Delete operation removes a key-value pair. The deletion process may trigger path merging.
 
 ```
-// delete: 在以 node 为根的子树中删除 key 对应的键值对
-// 参数:
-//   node - 当前节点
-//   key  - 待删除的 nibble 数组（当前位置到末尾的剩余部分）
-// 返回值: (更新后的子树根节点, 是否删除成功)
+// delete: remove the key-value pair corresponding to key in the subtree rooted at node
+// Parameters:
+//   node - current node
+//   key  - nibble array to delete (remaining portion from current position to end)
+// Return value: (updated subtree root node, whether deletion succeeded)
 function delete(node, key):
     if node is nil:
-        return nil, false  // 空节点，删除失败
+        return nil, false  // empty node, deletion failed
 
     switch node.type:
         case Leaf:
             if key == node.encodedPath:
-                return nil, true  // 路径完全匹配，删除节点（返回 nil 表示节点已移除）
-            return node, false  // 路径不匹配，删除失败
+                return nil, true  // path matches completely, delete node (return nil to indicate node removed)
+            return node, false  // path doesn't match, deletion failed
 
         case Extension:
             extKey = node.encodedPath
             if !startsWith(key, extKey):
-                return node, false  // key 不以扩展前缀开头，键不存在
+                return node, false  // key doesn't start with extension prefix, key doesn't exist
 
-            // 递归删除子节点，传入剥离前缀后的剩余 key
+            // Recursively delete from child node, passing remaining key with prefix stripped
             newChild, deleted = delete(node.next, key[len(extKey):])
             if !deleted:
-                return node, false  // 子树删除失败，整体不变
+                return node, false  // subtree deletion failed, overall unchanged
 
             if newChild is nil:
-                return nil, true  // 子节点被完全移除，Extension 失去子节点，自身也移除
+                return nil, true  // child node fully removed, Extension lost its child, remove itself too
 
-            // 子节点仍存在，检查是否可以合并（缩短路径）
+            // Child node still exists, check if merging is possible (shorten path)
             if newChild is Leaf:
-                return Leaf(extKey + newChild.encodedPath, newChild.value), true  // Extension + Leaf 合并为新 Leaf
+                return Leaf(extKey + newChild.encodedPath, newChild.value), true  // Extension + Leaf merge into new Leaf
             if newChild is Extension:
-                return Extension(extKey + newChild.encodedPath, newChild.next), true  // 两个 Extension 合并前缀
+                return Extension(extKey + newChild.encodedPath, newChild.next), true  // two Extensions merge prefixes
 
-            return Extension(extKey, newChild), true  // 子节点是 Branch，无法合并，保持原结构
+            return Extension(extKey, newChild), true  // child is Branch, cannot merge, keep original structure
 
         case Branch:
             if len(key) == 0:
-                node.value = nil  // key 所有 nibble 已消耗完毕，清除 Branch 自身的值
+                node.value = nil  // all nibbles of key consumed, clear Branch's own value
             else:
-                nibble = key[0]  // 取当前待匹配的 nibble
-                node.children[nibble], deleted = delete(node.children[nibble], key[1:])  // 递归删除，消耗 1 个 nibble
+                nibble = key[0]  // take the current nibble to match
+                node.children[nibble], deleted = delete(node.children[nibble], key[1:])  // recursive delete, consume 1 nibble
                 if !deleted:
-                    return node, false  // 子树删除失败，整体不变
+                    return node, false  // subtree deletion failed, overall unchanged
 
-            // 删除成功，检查删除后是否满足合并条件
+            // Deletion succeeded, check if merge conditions are met after deletion
             pos = -1
-            for i from 0 to 15:  // 遍历 16 个子节点槽位
+            for i from 0 to 15:  // iterate over 16 child node slots
                 if node.children[i] is not nil:
                     if pos == -1:
-                        pos = i  // 记录第一个非空槽位的位置
+                        pos = i  // record position of first non-empty slot
                     else:
-                        pos = -2  // 发现第二个非空槽位，不需要合并
+                        pos = -2  // found second non-empty slot, no merge needed
                         break
 
             if pos == -1:
-                return nil, true  // 所有子节点槽位为空且自身无值，移除整个 Branch
+                return nil, true  // all child node slots are empty and no own value, remove entire Branch
             if pos >= 0 and node.value is nil:
-                // 只有一个子节点且自身无值，满足合并条件
+                // Only one child node and no own value, merge conditions met
                 child = node.children[pos]
                 if child is Leaf:
-                    return Leaf([pos] + child.encodedPath, child.value), true  // Branch 的分叉 nibble + Leaf 路径合并为新 Leaf
+                    return Leaf([pos] + child.encodedPath, child.value), true  // Branch's divergence nibble + Leaf path merge into new Leaf
                 if child is Extension:
-                    return Extension([pos] + child.encodedPath, child.next), true  // Branch 的分叉 nibble + Extension 前缀合并为新 Extension
-                // child is Branch: 无法直接合并，用 Extension 包装分叉 nibble
+                    return Extension([pos] + child.encodedPath, child.next), true  // Branch's divergence nibble + Extension prefix merge into new Extension
+                // child is Branch: cannot merge directly, wrap divergence nibble with Extension
                 return Extension([pos], child), true
 
-            return node, true  // 不满足合并条件，保持原结构
+            return node, true  // merge conditions not met, keep original structure
 ```
 
-**路径合并示例**：
+**Path merging example**:
 
 ```
-原结构：
+Original structure:
 
 Extension -> [a,3,f, next]
                       |
@@ -712,38 +712,38 @@ Extension -> [a,3,f, next]
                     /   \
                  [b; A] [d; B] <- Leaf
 
-    ↓ 删除 0xa3f9d → B
+    ↓ Delete 0xa3f9d → B
 
 Extension -> [a,3,f, next]
                   |
-                [7; nil] <- Branch（只剩一个子节点，自身无值）
+                [7; nil] <- Branch (only one child node, no value)
                 /
               [b; A] <- Leaf
 
-    ↓ Branch 只有一个子节点且自身无值，合并为 Leaf
+    ↓ Branch has only one child node and no value, merge into Leaf
 
 [a,3,f,7,b; A] <- Leaf
 ```
 
-#### 操作效率分析
+#### Operation Efficiency Analysis
 
-三种操作的时间复杂度都是 $O(k)$，其中 $k$ 是键的长度（nibble 数量）：
+All three operations have time complexity $O(k)$, where $k$ is the key length (number of nibbles):
 
-| 操作   | 时间复杂度 | 说明                              |
+| Operation | Time Complexity | Description |
 | ------ | ---------- | --------------------------------- |
-| Get    | $O(k)$     | 最多遍历 $k$ 层节点               |
-| Update | $O(k)$     | 最多遍历 $k$ 层，可能触发路径分裂 |
-| Delete | $O(k)$     | 最多遍历 $k$ 层，可能触发路径合并 |
+| Get    | $O(k)$     | Traverses at most $k$ levels of nodes |
+| Update | $O(k)$     | Traverses at most $k$ levels, may trigger path splitting |
+| Delete | $O(k)$     | Traverses at most $k$ levels, may trigger path merging |
 
-路径分裂和合并机制确保树结构在动态操作后保持紧凑，避免了冗余的单分支链。
+The path splitting and merging mechanisms ensure that the tree structure remains compact after dynamic operations, avoiding redundant single-branch chains.
 
-## 总结
+## Summary
 
-Merkle Tree 和 Patricia Trie 各自解决一个核心问题：
+Merkle Tree and Patricia Trie each solve a core problem:
 
-- **Merkle Tree** 解决**验证问题**：通过 Merkle Proof，验证者只需 $O(\log n)$ 个哈希值即可证明某个数据属于整棵树，无需下载完整状态。任何数据篡改都会导致根哈希变化，从而被检测。
-- **Patricia Trie** 解决**查找问题**：通过前缀压缩，将键的每个 nibble 沿路径展开，查找、插入、删除的时间复杂度均为 $O(k)$（$k$ 为键的 nibble 长度），同时避免了普通 Trie 的空间浪费。
+- **Merkle Tree** solves the **verification problem**: through Merkle Proof, a verifier only needs $O(\log n)$ hash values to prove that a piece of data belongs to the tree, without downloading the complete state. Any data tampering will cause the root hash to change, which can then be detected.
+- **Patricia Trie** solves the **lookup problem**: through prefix compression, it expands each nibble of the key along the path, achieving $O(k)$ time complexity for lookup, insertion, and deletion ($k$ being the key length in nibbles), while avoiding the space waste of a plain Trie.
 
-Patricia Trie 的三种节点类型（Branch、Extension、Leaf）配合路径分裂与合并机制，保证树结构在动态操作后始终保持紧凑。Nibble 编码将地址拆分为路径单位，HP 编码解决了 nibble 数组序列化时的长度奇偶歧义和节点类型歧义。
+The three node types of Patricia Trie (Branch, Extension, Leaf) work together with the path splitting and merging mechanisms to ensure the tree structure remains compact after dynamic operations. Nibble encoding splits addresses into path units, and HP encoding resolves the length parity ambiguity and node type ambiguity that arise during nibble array serialization.
 
-两者结合即为 Merkle Patricia Trie——一种既能高效查找又能高效验证的数据结构，这是以太坊状态存储的基础。下一章将讲解以太坊如何将二者结合。
+Combining the two yields the Merkle Patricia Trie — a data structure that supports both efficient lookup and efficient verification, which is the foundation of Ethereum's state storage. The next chapter will explain how Ethereum combines the two.

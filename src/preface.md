@@ -1,65 +1,65 @@
-# 前言
+# Preface
 
-## 写作动机与背景
+## Motivation and Background
 
-最近看到月之暗面（即开发 Kimi 大模型的公司）的招聘要求，其中一条为：
+I recently came across a job posting from Moonshot AI (the company behind the Kimi large language model) that listed the following requirement:
 
-> 能够说出任意软件的任意操作的全链路过程并根据需要无限细化。
+> The ability to trace the full end-to-end process of any operation in any software system, and break it down to whatever level of detail is needed.
 
-我用这条要求自省了一下，发现自己虽一直在学习和研究各类 DeFi 协议，但对承载这些协议的底层公链技术细节，了解得并不全面。比如，若没有深入掌握以太坊的交易（transaction）细节、出块机制等，要开发一款以太坊生态的 DEX 套利程序，几乎是无法实现的。
+I used this requirement for self-reflection and realized that while I had been studying various DeFi protocols, my understanding of the underlying blockchain technology that supports these protocols was far from comprehensive. For example, without a deep grasp of Ethereum transaction details and block production mechanisms, building a DEX arbitrage bot for the Ethereum ecosystem would be nearly impossible.
 
-网上随手一搜，能找到大量以太坊学习资料，但我在学习时发现，这些资料大多呈现 "两极分化"：一类是从高抽象层面做概览式讲解，只点到核心概念，缺乏深入拆解；另一类则默认读者已有充足背景知识，直接切入源码细节，对新人不够友好。
+A quick online search yields an abundance of Ethereum learning materials, but I found during my own studies that these resources tend to fall into two extremes: one type provides high-level overviews that touch on core concepts without diving into the details; the other assumes the reader already has sufficient background knowledge and jumps straight into source code, making it unfriendly to newcomers.
 
-这让我萌生了撰写此书的想法：一方面，记录自己的学习过程，方便后续查阅；另一方面，希望在理论与实践间找到平衡 —— 既从抽象层面讲透设计思想及来龙去脉，又深入 go-ethereum 源码，拆解设计如何落地为具体的代码实现。
+This inspired me to write this book: on one hand, to document my own learning process for future reference; on the other hand, to strike a balance between theory and practice — explaining design principles and their rationale at an abstract level, while also diving into the go-ethereum source code to show how designs are translated into concrete implementations.
 
-我期望的目标是：读者在阅读完本书后，能够深入理解以太坊的所有核心设计原理与实现细节。假设有一天以太坊的代码突然消失了，我们也能够从零开始重新设计并构建出一套完整的以太坊系统——至少在理论层面上知道如何实现。
+My goal is that after reading this book, readers will have a deep understanding of all core design principles and implementation details of Ethereum. If Ethereum's code were to suddenly disappear one day, we would be able to redesign and rebuild a complete Ethereum system from scratch — at least knowing theoretically how to implement it.
 
-## 目标读者定位
+## Target Audience
 
-本书主要面向以下两类读者：
+This book is primarily aimed at two types of readers:
 
-**最适合的读者**：计算机相关专业的读者。在已有知识（如数据结构、操作系统、网络等）的辅助下，可以毫无障碍地跟进本书内容。
+**The ideal reader**: Readers with a background in computer science or related fields. With existing knowledge (such as data structures, operating systems, networking, etc.), they can follow this book's content without difficulty.
 
-**也能读的读者**：已经在使用 Web3 应用（如钱包转账）的人，想了解底层机制和原理。本书内容尽可能自包含，大部分情况下都能跟上节奏。只有涉及到过于基础的专业知识时，可能需要跳出去自己补一下。不过 AI 时代这也不再是难事，在 AI 工具的帮助下，几分钟之内便能快速了解一个概念。
+**Also suitable**: People already using Web3 applications (such as wallet transfers) who want to understand the underlying mechanisms and principles. The content of this book is as self-contained as possible, and most readers should be able to follow along. Only when particularly specialized foundational knowledge is involved might readers need to look elsewhere to fill in gaps. However, in the age of AI, this is no longer a major obstacle — with AI tools, one can quickly grasp a new concept within minutes.
 
-无论你的背景如何，只要愿意学习，都能跟上本书的节奏。
+Regardless of your background, as long as you are willing to learn, you can follow along with this book.
 
-> **关于编程语言**
-> 研究以太坊系统具体的实现时，本书分析的对象是以太坊官方使用 Go 语言开发的客户端（go-ethereum）。代码会有详细注解，遇到不熟悉的语法也可以用 AI 工具快速了解。因此即使没有 Go 语言基础，也能理解代码逻辑和设计思路。
+> **About Programming Languages**
+> When studying the concrete implementation of the Ethereum system, this book analyzes the official Ethereum client developed in Go (go-ethereum). All code examples include detailed annotations, and unfamiliar syntax can be quickly understood with AI tools. Therefore, even without prior Go experience, readers can understand the code logic and design rationale.
 
-## 本书框架
+## Book Structure
 
-### 渐进式讲解
+### Progressive Exposition
 
-以太坊是一套复杂系统，包含大量精心设计的数据结构、算法与协议。高效的学习方法在于先理解 "设计背后的原因"，再结合设计逻辑去看具体实现。
+Ethereum is a complex system with many carefully designed data structures, algorithms, and protocols. The most effective learning approach is to first understand "the reasons behind the design," and then examine the concrete implementation through the lens of the design logic.
 
-为帮助读者更好地掌握以太坊的设计思路与实现原理，对于多数核心概念，我们将采用以下结构讲解：
+To help readers better grasp Ethereum's design philosophy and implementation principles, most core concepts are presented using the following structure:
 
-1. **明确问题**：先界定需要解决的核心需求或待处理的关键问题；
-2. **分析局限**：解释常规解决方案为何无法满足以太坊的特殊需求；
-3. **拆解设计**：介绍以太坊的设计是如何针对性解决上述问题的；
-4. **落地实现**：深入 go-ethereum 源码，拆解设计思路具体实现；
-5. **未来演进**：探讨当前设计存在的不足，及社区提出的改进提案与发展方向。
+1. **Define the Problem**: First identify the core requirements to be addressed or the key problems to be solved;
+2. **Analyze Limitations**: Explain why conventional solutions cannot meet Ethereum's specific needs;
+3. **Deconstruct the Design**: Introduce how Ethereum's design specifically addresses the problems identified above;
+4. **Implementation Details**: Dive into the go-ethereum source code to examine how the design is concretely implemented;
+5. **Future Evolution**: Discuss the shortcomings of the current design, along with community improvement proposals and future directions.
 
-以讲解以太坊状态存储系统为例，我们将按照以下步骤展开：
+Take the Ethereum state storage system as an example — we will proceed as follows:
 
-1. 以太坊需要记录 address → 余额的映射
-2. Hash table 虽然可以实现 key-value 存储，但无法满足可验证性需求
-3. 引入 Merkle Trie 结构，结合前缀树和 Merkle Tree 的优势，实现可验证的状态存储
-4. 分析 go-ethereum 中如何通过 Trie 结构实现账户状态的存储和查询
-5. 探讨 Trie 的性能瓶颈，以及 Verkle Tree 提案如何改进
+1. Ethereum needs to record address → balance mappings
+2. Hash tables can implement key-value storage but cannot satisfy verifiability requirements
+3. Introduce the Merkle Trie structure, combining the advantages of prefix trees and Merkle Trees to achieve verifiable state storage
+4. Analyze how go-ethereum implements account state storage and querying through the Trie structure
+5. Discuss the performance bottlenecks of Tries and how the Verkle Tree proposal improves upon them
 
-通过这种方式，读者不仅知道"代码是这样写的"，更理解"为什么这样设计"，以及"未来会如何演进"。
+Through this approach, readers will not only understand "how the code is written," but also "why it was designed this way" and "how it will evolve in the future."
 
-### DAG 知识构建
+### DAG-Based Knowledge Construction
 
-可以对以太坊的知识体系按层级拆解：底层核心概念相对独立，上层复杂概念则由底层概念组合衍生而成。为降低学习时的理解负担，本书采用**有向无环图（DAG）** 式的知识组织逻辑，从底层基础概念开始，逐步向上搭建完整知识框架。其核心思路可概括为：
+Ethereum's knowledge system can be decomposed into layers: lower-level core concepts are relatively independent, while upper-level complex concepts are derived from combinations of lower-level ones. To reduce the cognitive burden during learning, this book adopts a **Directed Acyclic Graph (DAG)** approach to knowledge organization, starting from foundational concepts at the bottom and gradually building up to a complete knowledge framework. The core principles can be summarized as:
 
-- **自底向上，逐层构建**：底层技术模块（如 RLP 编码、加密算法、Trie 数据结构等）具备独立功能，是搭建上层组件的'基础砖块'；上层组件（如交易 Transaction、以太坊虚拟机 EVM）则是对底层技术模块的整合与应用。
-- **避免循环依赖**：每个概念在讲解时，其依赖的前置知识已在之前的文章中讲清楚。学习某个概念时，不会被突然冒出的新概念打断思路，也不需要跳出去补充其他知识。
-- **心智负担最小化**：这种组织方式符合系统构建的自然过程。就像盖房子，先准备砖块、水泥等材料，再用这些材料搭建墙体、屋顶，最后建成完整建筑。
+- **Bottom-up, layer by layer**: Lower-level technical modules (such as RLP encoding, cryptographic algorithms, Trie data structures, etc.) have standalone functionality and serve as the "building blocks" for upper-level components; upper-level components (such as Transactions and the Ethereum Virtual Machine) are integrations and applications of these lower-level modules.
+- **Avoiding circular dependencies**: When each concept is introduced, its prerequisite knowledge has already been covered in earlier sections. When studying a concept, readers will not be interrupted by suddenly appearing new concepts, nor will they need to jump elsewhere to fill in gaps.
+- **Minimizing cognitive load**: This organizational approach follows the natural process of system construction. It is like building a house — first prepare materials such as bricks and cement, then use these materials to build walls and roofs, and finally complete the entire structure.
 
-以下是本书知识体系的层级结构示意：
+The following is a diagram of this book's knowledge hierarchy:
 
 ```mermaid
 graph TD
@@ -88,29 +88,29 @@ graph TD
     Crypto --> Curve[椭圆曲线 secp256k1]
 ```
 
-本书文章将按照自底向上的顺序撰写，先讲解 RLP、加密算法、Trie 等基础组件，再逐步展开 Transaction、EVM 等核心概念，最后深入客户端和共识机制。
+The chapters of this book are written in a bottom-up order, first covering foundational components such as RLP, cryptographic algorithms, and Tries, then progressively exploring core concepts such as Transactions and the EVM, and finally diving into client architecture and consensus mechanisms.
 
-## 本书规划
+## Book Plan
 
-本书将按照 DAG 知识地图的层次结构，从底层往上逐步展开：
+This book will unfold progressively from bottom to top, following the hierarchical structure of the DAG knowledge map:
 
-- **基础组件层**：RLP 编码、加密算法（哈希、签名、椭圆曲线）、Merkle Patricia Trie 等
-- **核心概念层**：交易（Transaction）、以太坊虚拟机（EVM）、状态管理机制等
-- **系统层**：客户端架构、共识机制、P2P 网络协议等
+- **Foundation Layer**: RLP encoding, cryptographic algorithms (hashing, digital signatures, elliptic curves), Merkle Patricia Trie, etc.
+- **Core Concepts Layer**: Transactions, the Ethereum Virtual Machine (EVM), state management mechanisms, etc.
+- **System Layer**: Client architecture, consensus mechanisms, P2P networking protocols, etc.
 
-以太坊是一套复杂的系统，包含大量精心设计的组件与机制 —— 仅其 Go 语言版本的实现代码就超过 30 万行。要完整剖析整套系统并非易事，需要较长的讲解周期。
+Ethereum is a complex system with many carefully designed components and mechanisms — its Go implementation alone exceeds 300,000 lines of code. Thoroughly dissecting the entire system is no small feat and requires a sustained effort over time.
 
-本书将以不定期更新的形式持续撰写，直至把以太坊系统的设计逻辑与实现细节讲解透彻。如有兴趣，欢迎关注。此外，文章规划可能会根据实际情况调整，以便更清晰地呈现内容。
+This book will be written and published on an ongoing basis, continuing until the design logic and implementation details of the Ethereum system have been thoroughly explained. If you are interested, stay tuned. Additionally, the chapter plan may be adjusted as needed to present the content as clearly as possible.
 
-## 版本说明
+## Version Information
 
-以太坊是一个快速发展的项目，代码库持续迭代更新。为了避免不同版本之间的代码差异导致读者困惑，本书所有代码示例和分析均基于以下特定版本：
+Ethereum is a rapidly evolving project with a codebase that is continuously iterated upon. To avoid confusion caused by differences between versions, all code examples and analyses in this book are based on the following specific version:
 
-- **代码仓库**：[ethereum/go-ethereum](https://github.com/ethereum/go-ethereum)
-- **版本号**：`v1.16.7`
-- **Commit Hash**：`b9f3a3d964ed3d31e710ec7dd66da9181477ecb2`
-- **对应 Fork**：Fusaka
+- **Repository**: [ethereum/go-ethereum](https://github.com/ethereum/go-ethereum)
+- **Version**: `v1.16.7`
+- **Commit Hash**: `b9f3a3d964ed3d31e710ec7dd66da9181477ecb2`
+- **Corresponding Fork**: Fusaka
 
-锁定版本可以确保文章中的代码示例、函数签名、实现逻辑与描述保持一致。读者如果在本地阅读源码，建议 checkout 到上述 commit，以获得最佳阅读体验。
+Locking to a specific version ensures that the code examples, function signatures, implementation logic, and descriptions remain consistent throughout the book. Readers who wish to follow along with the source code locally are advised to checkout the commit above for the best reading experience.
 
-欢迎通过各种方式交流反馈，共同探讨以太坊的设计与实现。
+Feedback and discussion are welcome through any channel — let's explore the design and implementation of Ethereum together.

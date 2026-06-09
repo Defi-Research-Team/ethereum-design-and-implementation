@@ -1,67 +1,67 @@
 # Secp256k1
 
-如果你使用过加密货币钱包，在创建钱包时，它通常会给你生成 12 个单词，称为“助记词”，它会强制让你用笔抄下来（不允许你截图），这就是你钱包的“口令”，持有此口令者即可随意操作对应的钱包，因此绝对不能泄露。钱包创建后会显示一个地址，其他人可以向这个地址转账。
+If you have ever used a cryptocurrency wallet, during wallet creation it typically generates 12 words, known as a "mnemonic," and forces you to write them down with pen and paper (screenshots are not allowed). This is the "password" to your wallet — anyone who holds this password can freely operate the corresponding wallet, so it must never be disclosed. After the wallet is created, it displays an address to which others can transfer funds.
 
-这里面实际涉及到这样一个转换过程：助记词 -> 私钥 -> 公钥 -> 地址。
+The actual transformation process involved is: mnemonic -> private key -> public key -> address.
 
-其中助记词 -> 私钥的转换过程并不包含在以太坊的核心实现中，而是由一个外部规范定义，主要由钱包应用实现。私钥 -> 公钥 -> 地址的转换过程属于以太坊的核心实现，私钥 -> 公钥是本篇关注的内容，公钥 -> 地址的转换将在下一篇详细介绍。
+The mnemonic -> private key conversion is not part of Ethereum's core implementation. It is defined by an external specification and is primarily implemented by wallet applications. The private key -> public key -> address conversion is part of Ethereum's core implementation. The private key -> public key step is the focus of this chapter, and the public key -> address conversion will be covered in detail in the next chapter.
 
-可以看到，私钥 -> 公钥这个链条必须是单向转换的，因为公钥会被分享出去，如果公钥可以反过来推出私钥，那就毫无安全可言了。提到单向转换，可能最容易想到的就是哈希函数。但是私钥和公钥在以太坊中的一个重要功能是私钥签名，公钥验证，哈希函数不具备这样的性质。需要选择一个数学性质更为良好的工具来做这个单向转换，比特币选择了 Secp256k1，以太坊则直接沿用了它前辈的选择。
+As you can see, the private key -> public key chain must be a one-way transformation, because the public key will be shared with others. If the public key could be used to derive the private key in reverse, there would be no security at all. When it comes to one-way transformations, hash functions might be the first thing that comes to mind. However, private and public keys in Ethereum serve an important function: the private key signs, and the public key verifies. Hash functions do not have this property. A mathematically more elegant tool is needed for this one-way transformation. Bitcoin chose Secp256k1, and Ethereum simply adopted its predecessor's choice.
 
-本篇我们来探索私钥 -> 公钥转换涉及的 Secp256k1 相关概念，彻底理解这一过程。
-## 群和域
+In this chapter, we will explore the Secp256k1-related concepts involved in the private key -> public key conversion, and thoroughly understand this process.
+## Groups and Fields
 
-为了更好的理解 Secp256k1，我们需要先来回顾一些抽象代数的基础概念。虽然这门课程很多专业都要到研究生阶段才会开设，但这里我们只需要了解基础的概念就行了，即使以前没有接触过，用小学学过的整数加减乘除类比就能理解。
-### 群
+To better understand Secp256k1, we first need to review some basic concepts from abstract algebra. Although this course is typically offered at the graduate level in many disciplines, we only need to understand the fundamental concepts here. Even if you have never encountered them before, you can understand them by analogy with the addition, subtraction, multiplication, and division of integers that we learned in elementary school.
+### Group
 
-群（Group）是抽象代数中最基础的代数结构之一，由非空集合和一个二元运算构成，满足四条公理，具体定义如下：
+A group is one of the most fundamental algebraic structures in abstract algebra, consisting of a non-empty set and a binary operation that satisfies four axioms. The formal definition is as follows:
 
-设非空集合为 $G$，$+$ 是定义在 $G$ 上的二元运算，若 $(G,+)$ 满足以下四条群公理，则称 $(G,+)$ 为一个**群**：
+Let $G$ be a non-empty set, and $+$ be a binary operation defined on $G$. If $(G,+)$ satisfies the following four group axioms, then $(G,+)$ is called a **group**:
 
-1. **封闭性**：对任意的 $a,b\in G$，$a+b\in G$
-2. **结合律**：对任意的 $a,b,c\in G$，$(a+b)+c = a+(b+c)$
-3. **存在单位元**：存在 $e\in G$，使得对任意的 $a\in G$，$e+a = a+e = a$，该元素 $e$ 称为群 $G$ 的单位元
-4. **存在逆元**：对任意的 $a\in G$，存在 $a^{-1}\in G$，使得 $a+a^{-1} = a^{-1}+a = e$，元素 $a^{-1}$ 称为元素 $a$ 的逆元
+1. **Closure**: For all $a,b\in G$, $a+b\in G$
+2. **Associativity**: For all $a,b,c\in G$, $(a+b)+c = a+(b+c)$
+3. **Identity element**: There exists $e\in G$ such that for all $a\in G$, $e+a = a+e = a$. This element $e$ is called the identity element of group $G$
+4. **Inverse element**: For all $a\in G$, there exists $a^{-1}\in G$ such that $a+a^{-1} = a^{-1}+a = e$. The element $a^{-1}$ is called the inverse of element $a$
 
-例如整数和加法便构成一个群，称为整数加群，其中 0 是单位元，$a$ 的逆元为其相反数 $-a$。
+For example, the integers under addition form a group, called the integer additive group, where 0 is the identity element and the inverse of $a$ is its negative $-a$.
 
-特殊的，如果群还满足**交换律**（任意 $a,b \in G$，$a + b=b + a$），则称为**交换群**（阿贝尔群，Abelian Group），显然整数加群是一个交换群。
+In particular, if a group also satisfies the **commutative property** (for all $a,b \in G$, $a + b=b + a$), it is called an **abelian group** (Abelian Group). Clearly, the integer additive group is an abelian group.
 
-由于结合律，$a+a+...+a$ 结果无歧义，因此可将这种同一元素多次相加的形式简记为乘法形式 $k{a}$，且规定若 $k=0$，$ka$ 的结果为单位元。
+Due to associativity, $a+a+...+a$ is unambiguous, so this form of adding the same element multiple times can be abbreviated as multiplication $k{a}$, with the convention that if $k=0$, $ka$ equals the identity element.
 
-若群中存在元素 $g \in G$，使得 $G$ 中任意元素均可表示为 $kg$（$k$ 为整数），则称 $(G,+)$ 为循环群，元素 $g$ 称为 $G$ 的生成元（generator），记为 $G=⟨g⟩$。整数加群是一个循环群，其生成元是 1。
-### 域
+If there exists an element $g \in G$ such that every element in $G$ can be expressed as $kg$ (where $k$ is an integer), then $(G,+)$ is called a cyclic group, and the element $g$ is called a generator of $G$, denoted as $G=⟨g⟩$. The integer additive group is a cyclic group with generator 1.
+### Field
 
-域（Field）是比群更复杂的代数结构，由非空集合和两个二元运算（分别记作加法和乘法）构成，其中加法构成交换群，非零元的乘法也构成交换群，且乘法对加法满足分配律，具体定义如下：
+A field is a more complex algebraic structure than a group, consisting of a non-empty set and two binary operations (called addition and multiplication respectively), where addition forms an abelian group, multiplication on nonzero elements also forms an abelian group, and multiplication distributes over addition. The formal definition is as follows:
 
-设非空集合为 $F$，在 $F$ 上定义两个二元运算：$+$（加法）和 $\cdot$（乘法），若 $(F, + , \cdot)$ 满足以下三组公理，则称 $F$ 为一个**域**：
+Let $F$ be a non-empty set with two binary operations defined on $F$: $+$ (addition) and $\cdot$ (multiplication). If $(F, + , \cdot)$ satisfies the following three sets of axioms, then $F$ is called a **field**:
 
-1. **加法交换群**：$(F,+)$ 是交换群
-2. **非零元乘法交换群**：设 $F^* = F \setminus \{e\}$（$F$ 中去掉加法单位元 $e$），则 $(F^*, \cdot)$ 是交换群
-3. **乘法对加法的分配律**：对任意 $a,b,c \in F$，有$a \cdot (b+c) = a \cdot b + a \cdot c$，$(b+c) \cdot a = b \cdot a + c \cdot a$（左右分配律）。
+1. **Additive abelian group**: $(F,+)$ is an abelian group
+2. **Multiplicative abelian group of nonzero elements**: Let $F^* = F \setminus \{e\}$ ($F$ with the additive identity $e$ removed), then $(F^*, \cdot)$ is an abelian group
+3. **Distributivity of multiplication over addition**: For all $a,b,c \in F$, $a \cdot (b+c) = a \cdot b + a \cdot c$ and $(b+c) \cdot a = b \cdot a + c \cdot a$ (left and right distributivity).
 
-注意这里加法和乘法只是对两种运算的抽象称呼，加法和乘法是两种独立运算，不要将乘法和上一节中介绍的多个相同群元素相加的乘法简记形式（$a+a+...+a = ka$）混淆。
+Note that addition and multiplication here are abstract names for the two operations. Addition and multiplication are two independent operations. Do not confuse the multiplication here with the abbreviation $a+a+...+a = ka$ introduced in the previous section for adding the same group element multiple times.
 
-若域中元素个数 $q$ 有限，则称为**有限域**（伽罗瓦域，Galois Field），记为 $GF(q)$ 或 $F_q$，$q$ 为域的阶。
+If the number of elements $q$ in a field is finite, it is called a **finite field** (Galois Field), denoted as $GF(q)$ or $F_q$, where $q$ is the order of the field.
 
-和本篇内容息息相关的一个域叫做 $p$ 阶素数域 $F_p$。集合 $F_p = \{0, 1, 2, ..., p-1\}$，其中 $p$ 为素数。域上的加法和乘法运算都是模 $p$ 的：$a + b \equiv (a + b) \pmod p$，$a \times b \equiv (a \times b) \pmod p$。可以证明以上集合和运算构成一个域（套入域的三组公理可以验证，除了乘法逆元不那么显然以外，其他性质均继承自整数的加法和乘法，关于乘法逆元的存在性可问下 AI，这里不再占用过多篇幅进行说明）。
-## 椭圆曲线
-### 定义
-Secp256k1 的椭圆曲线定义为：
+A field closely related to this chapter is the prime field of order $p$, denoted $F_p$. The set $F_p = \{0, 1, 2, ..., p-1\}$, where $p$ is a prime number. The addition and multiplication operations on the field are both modulo $p$: $a + b \equiv (a + b) \pmod p$, $a \times b \equiv (a \times b) \pmod p$. It can be proven that the above set and operations form a field (this can be verified by checking against the three sets of field axioms — all properties other than the existence of multiplicative inverses are inherited from integer addition and multiplication; for the existence of multiplicative inverses, you can ask an AI, as we will not go into further detail here to keep the discussion focused).
+## Elliptic Curve
+### Definition
+The elliptic curve of Secp256k1 is defined as:
 
 $$y^2 \equiv x^3 + 7 \pmod p$$
-其中 $\equiv$ 是同余符号，可以理解为 $y^2$ 与 $x^3 + 7$ 除 $p$ 的余数相同。椭圆曲线上的**有效点**是所有满足方程 $y^2 \equiv x^3 + 7 \pmod p$ 的坐标对 $(x, y)$，其中 $x, y \in F_p$。$F_p$ 为上一节提到的 $p$ 阶素数域。
+where $\equiv$ is the congruence symbol, which can be understood as $y^2$ and $x^3 + 7$ having the same remainder when divided by $p$. The **valid points** on the elliptic curve are all coordinate pairs $(x, y)$ satisfying the equation $y^2 \equiv x^3 + 7 \pmod p$, where $x, y \in F_p$. $F_p$ is the prime field of order $p$ mentioned in the previous section.
 
-数学家们发现的椭圆曲线的一些性质：
+Some properties of elliptic curves discovered by mathematicians:
 
-1. 关于 x 轴对称
-2. 非 x 轴对称的两点之连线（可为同一个点，此时退化为切线），必与曲线上某点相交
+1. Symmetry about the x-axis
+2. A line through any two points (which may be the same point, in which case it degenerates to a tangent) not symmetric about the x-axis must intersect the curve at a third point
 
-以下是一个椭圆曲线的可视化示例：
+Here is a visual example of an elliptic curve:
 
 ![elliptic_curve.png](https://s3.bmp.ovh/2026/04/01/VWmG47du.png)
 
-给定点 $(x, y)$，很容易验证其是否在椭圆曲线上。👇下面是 Python 写的验算程序：
+Given a point $(x, y)$, it is easy to verify whether it lies on the elliptic curve. Below is a verification program written in Python:
 
 ```python
 # secp256k1 曲线参数
@@ -88,120 +88,120 @@ x = 0x6E145CCEF1033DEA239875DD00DFB4FEE6E3348B84985C92F103444683BAE07B
 y = 0x83B5C38E5E2B0C8529D7FA3F64D46DAA1ECE2D9AC14CAB9477D042C84C32CCD0
 print(f"验证点 ({hex(x)}, {hex(y)}) 在曲线上: {is_on_curve(x, y, p, a, b)}")
 ```
-### 加法运算
+### Addition Operation
 
-给定两个不同的点 $P = (x_1, y_1)$ 和 $Q = (x_2, y_2)$，且 $P \neq -Q$，它们的和 $R = P + Q = (x_3, y_3)$ 定义如下：
+Given two distinct points $P = (x_1, y_1)$ and $Q = (x_2, y_2)$, with $P \neq -Q$, their sum $R = P + Q = (x_3, y_3)$ is defined as follows:
 
-**几何规则**：通过 $P$ 和 $Q$ 画一条直线，这条直线与椭圆曲线相交于第三个点，取该点关于 x 轴的对称点，即为 $R$。
+**Geometric rule**: Draw a line through $P$ and $Q$. This line intersects the elliptic curve at a third point. Reflect this point across the x-axis to obtain $R$.
 
 ![elliptic_curve_add_p1_p2.png](https://s3.bmp.ovh/2026/04/01/u72PQPqP.png)
 
 
-给定两个相同的点 $P = (x_1, y_1)$，它们的和 $R = P + P = 2P = (x_3, y_3)$ 定义如下：
+Given two identical points $P = (x_1, y_1)$, their sum $R = P + P = 2P = (x_3, y_3)$ is defined as follows:
 
-**几何规则**：在 $P$ 点处作椭圆曲线的切线，这条切线与椭圆曲线相交于第二个点，取该点关于 x 轴的对称点，即为 $2P$。
+**Geometric rule**: Draw a tangent line to the elliptic curve at point $P$. This tangent intersects the elliptic curve at a second point. Reflect this point across the x-axis to obtain $2P$.
 
 ![elliptic_curve_add_p1_p1.png](https://s3.bmp.ovh/2026/04/01/BgcGgiip.png)
-如果两个点关于 x 轴对称，从图上看没有交点，但是我们特殊规定其与曲线交于无穷远点，记作 $O$。
+If two points are symmetric about the x-axis, visually there is no intersection, but we specially define their intersection with the curve as the point at infinity, denoted as $O$.
 
 ![elliptic_curve_add_vertically.png](https://s3.bmp.ovh/2026/04/01/844UVXIF.png)
 
-另特殊规定，对于任意点 $P$，其和无穷远点相加都有：
+It is also specially defined that for any point $P$, adding the point at infinity yields:
 
 $$P + O = O + P = P$$
-### 点的逆元
+### Point Inverse
 
-点 $P = (x, y)$ 关于 x 轴的对称点 $-P$ 是其逆元。在椭圆曲线上，逆元的定义非常简单：
+The reflection of point $P = (x, y)$ across the x-axis, $-P$, is its inverse. On an elliptic curve, the inverse is defined very simply:
 
 $$-P = (x, -y \pmod p) = (x, p - y)$$
 
-点与它的逆元相加，结果是无穷远点：
+Adding a point to its inverse yields the point at infinity:
 
 $$P + (-P) = O$$
-### 群结构
+### Group Structure
 
-根据前面的分析：
+Based on the preceding analysis:
 
-1. 椭圆曲线（含无穷远点）上两个点相加，结果仍在曲线上，满足封闭性
-2. 无穷远点充当了单位元的功能，即存在单位元
-3. 点 $P$ 关于 x 轴对称的点 $-P$ 是其逆元，即存在逆元
-4. 加法满足结合律（较为复杂，此处略过）和交换律
+1. Adding two points on the elliptic curve (including the point at infinity) yields a result that is also on the curve, satisfying closure
+2. The point at infinity serves as the identity element
+3. The reflection of point $P$ across the x-axis, $-P$, is its inverse
+4. Addition satisfies associativity (which is more complex and will not be proven here) and commutativity
 
-因此椭圆曲线上的点（包括无穷远点）构成一个加法交换群。进一步地还可以证明，这是一个循环群。
-### 曲线参数
+Therefore, the points on the elliptic curve (including the point at infinity) form an additive abelian group. Furthermore, it can be shown that this is a cyclic group.
+### Curve Parameters
 
-以下是椭圆曲线 secp256k1 的一些参数值，包括素数 $p$、阶 $N$ 和生成点 $G$ 的坐标。
+The following are some parameter values for the secp256k1 elliptic curve, including the prime $p$, the order $N$, and the coordinates of the generator point $G$.
 
-**素数 $p$**（定义域的阶）：
+**Prime $p$** (the order of the defining field):
 
 $p = 2^{256} - 2^{32} - 2^9 - 2^8 - 2^7 - 2^6 - 2^4 - 1$
 
-十进制：  115792089237316195423570985008687907853269984665640564039457584007908834671663
+Decimal:  115792089237316195423570985008687907853269984665640564039457584007908834671663
 
-十六进制：0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
+Hexadecimal: 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
 
-**阶 $N$**（椭圆曲线所有点含无穷远点的总数）：
-十进制：
+**Order $N$** (total number of all points on the elliptic curve including the point at infinity):
+Decimal:
 
 115792089237316195423570985008687907852837564279074904382605163141518161494337
 
-十六进制：0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+Hexadecimal: 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
 
-**生成点 $G$**（基点，Base Point）的坐标：
+**Generator point $G$** (Base Point) coordinates:
 
-Gx (十六进制)：0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798
+Gx (hexadecimal): 0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798
 
-Gx (十进制)：  55066263022277343669578718895168534326250603453777594175500187360389116729240
+Gx (decimal):  55066263022277343669578718895168534326250603453777594175500187360389116729240
 
-Gy (十六进制)：0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8
+Gy (hexadecimal): 0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8
 
-Gy (十进制)：  32670510020758816978083085130507043184471273380659243275938904335757337482424
+Gy (decimal):  32670510020758816978083085130507043184471273380659243275938904335757337482424
 
-生成点 G 是椭圆曲线的基点，可以生成曲线上的所有其它点。
-## 私钥
+The generator point G is the base point of the elliptic curve, from which all other points on the curve can be generated.
+## Private Key
 
-私钥是一个在特定范围内的随机整数。具体来说，私钥 $d$ 满足：
+A private key is a random integer within a specific range. Specifically, the private key $d$ satisfies:
 
 $$1 \leq d < N$$
 
-其中 $N$ 是 secp256k1 椭圆曲线的阶，即椭圆曲线所有点（含无穷远点）的总数。
+where $N$ is the order of the secp256k1 elliptic curve, i.e., the total number of all points on the elliptic curve (including the point at infinity).
 
-可见私钥并无任何特殊性，它仅仅只是一个取值范围为 $[1, N)$ 的整数。但是私钥的选择必须极其讲究，不能选择容易被人猜到或者瞎撞就能撞到的值。目前被广泛采用的一种标准是由 [BIP39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki) 定义的助记词方案，你在加密钱包中看到的 12 个单词助记词就是这个标准规定的的产物，它在保证私钥熵源的不可猜测性（高安全性）的同时，兼顾了人类可记忆性、易备份性与输入容错性。
-## 公钥
-从私钥 $d$ 到公钥 $Q$ 的转换非常简单：
+As we can see, a private key has nothing special about it — it is simply an integer in the range $[1, N)$. However, the choice of private key must be extremely careful. You must not choose a value that could be easily guessed or brute-forced. A widely adopted standard is the mnemonic scheme defined by [BIP39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki). The 12-word mnemonic you see in crypto wallets is a product of this standard. It ensures the unpredictability of the private key's entropy source (high security) while also providing human memorability, easy backup, and input fault tolerance.
+## Public Key
+The conversion from private key $d$ to public key $Q$ is very simple:
 
 $$ Q = d \times G $$
 
-其中，$G$ 是 secp256k1 的生成点。乘法是在此前关于群的章节中定义的乘法，$d \times G$ 即点 $G$ 相加 $d$ 次。
+where $G$ is the generator point of secp256k1. The multiplication here is the multiplication defined in the earlier section on groups — $d \times G$ means adding point $G$ to itself $d$ times.
 
-前面已经说过，secp256k1 椭圆曲线的点构成循环群，所以公钥也是椭圆曲线上的一个点 $(x, y)$，其中 $x, y \in F_p$。在实际应用中，公钥有两种主要的序列化格式：**未压缩格式**（uncompressed）和**压缩格式**（compressed）。
+As mentioned earlier, the points on the secp256k1 elliptic curve form a cyclic group, so the public key is also a point $(x, y)$ on the elliptic curve, where $x, y \in F_p$. In practice, there are two main serialization formats for public keys: **uncompressed** and **compressed**.
 
-**未压缩格式**占 65 字节，格式为 `0x04` 前缀 + 32 字节 x 坐标 + 32 字节 y 坐标。例如生成点 G 的未压缩格式为：
+The **uncompressed format** occupies 65 bytes, with the format: `0x04` prefix + 32-byte x-coordinate + 32-byte y-coordinate. For example, the uncompressed format of generator point G is:
 
 ```
 0479BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8
 ```
 
-**压缩格式**占 33 字节，格式为前缀 `0x02` 或 `0x03` + 32 字节 x 坐标。前缀 `0x02` 表示 y 坐标是偶数，`0x03` 表示 y 坐标是奇数。压缩格式的原理是：已知椭圆曲线方程 $y^2 \equiv x^3 + 7 \pmod p$，如果知道 x 坐标，可以解出 $y \equiv \pm\sqrt{x^3 + 7} \pmod p$。对于每个 x，最多有两个对应的 y 值：$y$ 和 $-y$。这两个值一个是偶数，一个是奇数（因为 $p$ 是奇数），因此只需要一个前缀位来区分。
+The **compressed format** occupies 33 bytes, with the format: prefix `0x02` or `0x03` + 32-byte x-coordinate. The prefix `0x02` indicates an even y-coordinate, and `0x03` indicates an odd y-coordinate. The principle behind the compressed format is: given the elliptic curve equation $y^2 \equiv x^3 + 7 \pmod p$, if the x-coordinate is known, we can solve for $y \equiv \pm\sqrt{x^3 + 7} \pmod p$. For each x, there are at most two corresponding y values: $y$ and $-y$. One of these values is even and the other is odd (since $p$ is odd), so only a single prefix bit is needed to distinguish them.
 
-压缩格式将公钥大小从 65 字节减少到 33 字节，节省了近 50% 的存储空间和传输带宽。以太坊的私钥导入格式（如 Keystore 文件）中通常存储未压缩公钥，但在交易签名和地址生成时使用压缩公钥。
-## go-ethereum 中的实现
+The compressed format reduces the public key size from 65 bytes to 33 bytes, saving nearly 50% in storage space and transmission bandwidth. Ethereum's private key import formats (such as Keystore files) typically store uncompressed public keys, but compressed public keys are used in transaction signing and address generation.
+## Implementation in go-ethereum
 
-> **本节阅读提示**
-> 本篇重点主要还是理解 secp256k1 椭圆曲线的数学性质和私钥到公钥的转换机制，具体的代码实现细节偏密码学，了解有哪些实用的函数和接口就好，对理解以太坊本身没有太大帮助，所以看看就好。 
+> **Reading Guide**
+> The main focus of this chapter is understanding the mathematical properties of the secp256k1 elliptic curve and the mechanism for converting private keys to public keys. The specific code implementation details are cryptography-oriented. It is sufficient to understand which practical functions and interfaces are available, as this does not greatly help in understanding Ethereum itself, so a brief overview is enough.
 
-go-ethereum 以太坊客户端中包含了完整的 secp256k1 椭圆曲线实现。这些实现位于 `crypto/secp256k1` 包中，提供了私钥生成、公钥生成、点运算等核心功能。
+The go-ethereum client includes a complete implementation of the secp256k1 elliptic curve. This implementation is located in the `crypto/secp256k1` package and provides core functionality such as private key generation, public key generation, and point arithmetic.
 
-### 实现概述
+### Implementation Overview
 
-go-ethereum 提供了两种实现方式：
-- **Go 纯实现**：完全用 Go 语言编写的实现，位于 `curve.go` 和 `scalar_mult_nocgo.go`
-- **C 优化实现**：调用 libsecp256k1 库的优化实现，位于 `scalar_mult_cgo.go`
+go-ethereum provides two implementation approaches:
+- **Pure Go implementation**: Written entirely in Go, located in `curve.go` and `scalar_mult_nocgo.go`
+- **C-optimized implementation**: An optimized implementation that calls the libsecp256k1 library, located in `scalar_mult_cgo.go`
 
-外部统一使用 Go 接口，内部会根据编译配置自动选择最优实现。
-### 曲线参数定义
+Externally, the Go interface is used uniformly, and internally the optimal implementation is automatically selected based on the build configuration.
+### Curve Parameter Definition
 
-`crypto/secp256k1/curve.go` 文件中定义了 secp256k1 的所有参数：
+The `crypto/secp256k1/curve.go` file defines all parameters for secp256k1:
 
 ```go
 // BitCurve 表示一条 Koblitz 曲线（a=0 的椭圆曲线）
@@ -247,11 +247,11 @@ func S256() *BitCurve {
 }
 ```
 
-这些参数与我们在前面的章节中讨论的完全一致。`S256()` 函数是获取 secp256k1 曲线实例的入口，所有椭圆曲线操作都通过这个实例进行。
+These parameters are exactly the same as those discussed in the previous sections. The `S256()` function is the entry point for obtaining the secp256k1 curve instance, and all elliptic curve operations are performed through this instance.
 
-### 私钥生成
+### Private Key Generation
 
-私钥生成在 `crypto/crypto.go` 中实现，使用 Go 标准库的密码学安全随机数生成器：
+Private key generation is implemented in `crypto/crypto.go`, using the Go standard library's cryptographically secure random number generator:
 
 ```go
 import (
@@ -268,9 +268,9 @@ func GenerateKey() (*ecdsa.PrivateKey, error) {
 }
 ```
 
-### 公钥生成
+### Public Key Generation
 
-从私钥生成公钥通过标量乘法实现。`crypto/secp256k1/curve.go` 中的 `ScalarBaseMult` 函数：
+Generating a public key from a private key is accomplished through scalar multiplication. The `ScalarBaseMult` function in `crypto/secp256k1/curve.go`:
 
 ```go
 // ScalarBaseMult 计算 k × G，其中 G 是生成点，k 是标量（私钥）
@@ -282,15 +282,15 @@ func (bitCurve *BitCurve) ScalarBaseMult(k []byte) (*big.Int, *big.Int) {
 }
 ```
 
-`ScalarBaseMult` 是 `ScalarMult` 的特例，专门用于基点 G 的标量乘法。这个函数会被编译器优化，因为基点是固定的，可以使用预计算表加速。
+`ScalarBaseMult` is a special case of `ScalarMult`, specifically designed for scalar multiplication with the base point G. This function can be optimized by the compiler because the base point is fixed, allowing precomputed tables to accelerate the computation.
 
-通用的标量乘法函数 `ScalarMult` 实现了完整的 $k \times P$ 运算（P 可以是任意点）。go-ethereum 提供了两个版本：Go 版本（`scalar_mult_nocgo.go`）和 C 优化版本（`scalar_mult_cgo.go`）。C 版本使用了 libsecp256k1 库的高性能实现。
+The general scalar multiplication function `ScalarMult` implements the full $k \times P$ operation (where P can be any point). go-ethereum provides two versions: a Go version (`scalar_mult_nocgo.go`) and a C-optimized version (`scalar_mult_cgo.go`). The C version uses the high-performance implementation from the libsecp256k1 library.
 
-### 点运算
+### Point Arithmetic
 
-点运算包括点加法（Add）和点加倍（Double），是椭圆曲线运算的基础。
+Point arithmetic includes point addition (Add) and point doubling (Double), which are the foundational operations of elliptic curve arithmetic.
 
-**点加法**：
+**Point Addition**:
 
 ```go
 // Add 计算 (x1, y1) + (x2, y2)
@@ -317,19 +317,19 @@ func (bitCurve *BitCurve) Add(x1, y1, x2, y2 *big.Int) (*big.Int, *big.Int) {
 }
 ```
 
-点加法的实现中，有一个重要的优化：**Jacobian 坐标系**。
+An important optimization in the point addition implementation is the use of **Jacobian coordinates**.
 
-**Jacobian 坐标系优化**：
+**Jacobian Coordinate Optimization**:
 
-在仿射坐标（affine coordinates）中，椭圆曲线的点用 $(x, y)$ 表示。在 Jacobian 坐标系中，点用 $(x, y, z)$ 表示，其中：
+In affine coordinates, a point on the elliptic curve is represented as $(x, y)$. In Jacobian coordinates, a point is represented as $(x, y, z)$, where:
 
 $$x_{\text{affine}} = \frac{x}{z^2} \pmod p$$
 
 $$y_{\text{affine}} = \frac{y}{z^3} \pmod p$$
 
-Jacobian 坐标系的优势在于：点加法和点加倍运算不需要进行昂贵的**模逆运算**（modular inversion）。模逆运算的计算复杂度远高于模乘法，是椭圆曲线运算的主要性能瓶颈。
+The advantage of Jacobian coordinates is that point addition and point doubling operations do not require expensive **modular inversion**. Modular inversion has a much higher computational complexity than modular multiplication and is the primary performance bottleneck in elliptic curve arithmetic.
 
-在 Jacobian 坐标系下完成一系列运算后，通过 `affineFromJacobian` 函数转换回仿射坐标：
+After completing a series of operations in Jacobian coordinates, the result is converted back to affine coordinates through the `affineFromJacobian` function:
 
 ```go
 // affineFromJacobian 将 Jacobian 坐标转换为仿射坐标
@@ -359,7 +359,7 @@ func (bitCurve *BitCurve) affineFromJacobian(x, y, z *big.Int) (xOut, yOut *big.
 }
 ```
 
-**点加倍**：
+**Point Doubling**:
 
 ```go
 // Double 计算 2 × (x, y) = (x, y) + (x, y)
@@ -370,11 +370,11 @@ func (bitCurve *BitCurve) Double(x, y *big.Int) (*big.Int, *big.Int) {
 }
 ```
 
-`doubleJacobian` 函数实现了 Jacobian 坐标系下的点加倍运算，使用了优化的算法减少模运算次数。
+The `doubleJacobian` function implements point doubling in Jacobian coordinates, using an optimized algorithm that reduces the number of modular operations.
 
-### 公钥序列化
+### Public Key Serialization
 
-go-ethereum 提供了公钥的序列化和反序列化函数，支持未压缩格式：
+go-ethereum provides serialization and deserialization functions for public keys, supporting the uncompressed format:
 
 ```go
 // Marshal 将点 (x, y) 序列化为未压缩格式
@@ -409,9 +409,9 @@ func (bitCurve *BitCurve) Unmarshal(data []byte) (x, y *big.Int) {
 }
 ```
 
-这些函数与之前讨论的公钥格式完全对应。
-## 总结
+These functions correspond exactly to the public key formats discussed earlier.
+## Summary
 
-- secp256k1 椭圆曲线定义在 $p$ 阶素数域上，方程为 $y^2 \equiv x^3 + 7 \pmod p$，曲线上的点构成加法群，且是循环群，阶为 $N$，选择群中的一个点作为生成点 $G$
-- 私钥 $d$ 是 $(0,N]$ 的一个整数，私钥的选择要尽可能随机，不能被爆破
-- 公钥 $Q = d \times G$
+- The secp256k1 elliptic curve is defined over a prime field of order $p$, with the equation $y^2 \equiv x^3 + 7 \pmod p$. The points on the curve form an additive group that is also a cyclic group of order $N$, and one point is chosen as the generator point $G$.
+- The private key $d$ is an integer in the range $(0,N]$. The private key must be chosen as randomly as possible and must not be brute-forceable.
+- The public key $Q = d \times G$
